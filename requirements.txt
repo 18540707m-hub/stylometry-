@@ -1,15 +1,29 @@
 
 
+
 numpy
 pandas
 scipy
 scikit-learn
+statsmodels
+
 nltk
 spacy
+stanza
+benepar
+
 lexicalrichness
 textstat
+wordfreq
+
 regex
+beautifulsoup4
+lxml
+
 matplotlib
 seaborn
+plotly
 networkx
+pyvis
+
 pytest
