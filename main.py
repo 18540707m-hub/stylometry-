@@ -44,14 +44,115 @@ paragraphs = [
 if not paragraphs:
     raise ValueError("No paragraphs found in HTML.")
 
+
+# ============================================================
+# 2. EXTRACT ONLY THE TARGET CHAPTER
+# ============================================================
+
+START_MARKER = clean(
+    "Stately, plump Buck Mulligan came from the stairhead, "
+    "bearing a bowl of lather on which a mirror and a razor lay "
+    "crossed."
+)
+
+END_MARKER = clean(
+    "He turned his face over a shoulder, rere regardant. "
+    "Moving through the air high spars of a threemaster, her "
+    "sails brailed up on the crosstrees, homing, upstream, "
+    "silently moving, a silent ship."
+)
+
+
+def find_marker(paragraph, marker):
+    return re.search(
+        re.escape(marker),
+        paragraph,
+        flags=re.IGNORECASE
+    )
+
+
+start_index = None
+start_match = None
+
+for i, paragraph in enumerate(paragraphs):
+    match = find_marker(paragraph, START_MARKER)
+
+    if match:
+        start_index = i
+        start_match = match
+        break
+
+if start_index is None:
+    raise ValueError(
+        "Chapter opening passage not found. "
+        "Check the opening quotation against the HTML."
+    )
+
+
+end_index = None
+end_match = None
+
+for i in range(start_index, len(paragraphs)):
+    match = find_marker(paragraphs[i], END_MARKER)
+
+    if match:
+        end_index = i
+        end_match = match
+        break
+
+if end_index is None:
+    raise ValueError(
+        "Chapter ending passage not found. "
+        "Check the ending quotation against the HTML."
+    )
+
+if end_index < start_index:
+    raise ValueError("Chapter boundaries are in the wrong order.")
+
+# Keep only the text between the exact boundaries.
+# The opening sentence and complete ending sentence are included.
+
+if start_index == end_index:
+
+    paragraphs = [
+        paragraphs[start_index][
+            start_match.start():end_match.end()
+        ]
+    ]
+
+else:
+
+    selected_paragraphs = []
+
+    selected_paragraphs.append(
+        paragraphs[start_index][start_match.start():]
+    )
+
+    selected_paragraphs.extend(
+        paragraphs[start_index + 1:end_index]
+    )
+
+    selected_paragraphs.append(
+        paragraphs[end_index][:end_match.end()]
+    )
+
+    paragraphs = [
+        p for p in selected_paragraphs if p.strip()
+    ]
+
+if not paragraphs:
+    raise ValueError("Chapter extraction produced no paragraphs.")
+
 text = "\n\n".join(paragraphs)
 
-print("Paragraphs extracted:", len(paragraphs))
-print("Characters extracted:", len(text))
+print("Chapter paragraphs extracted:", len(paragraphs))
+print("Chapter characters extracted:", len(text))
+print("Opening boundary:", paragraphs[0][:150])
+print("Ending boundary:", paragraphs[-1][-150:])
 
 
 # ============================================================
-# 2. NLP MODEL
+# 3. NLP MODEL
 # ============================================================
 
 nlp = spacy.load("en_core_web_sm")
@@ -59,7 +160,7 @@ nlp.max_length = 5_000_000
 
 
 # ============================================================
-# 3. HELPERS
+# 4. HELPERS
 # ============================================================
 
 def words(s):
@@ -154,7 +255,7 @@ def export(name, rows):
 
 
 # ============================================================
-# 4. LINGUISTIC CATEGORIES
+# 5. LINGUISTIC CATEGORIES
 # ============================================================
 
 function_words = set("""
@@ -174,7 +275,7 @@ subordinate_labels = {
 
 
 # ============================================================
-# 5. DATA STORAGE
+# 6. DATA STORAGE
 # ============================================================
 
 all_words = []
@@ -183,6 +284,7 @@ pos_totals = Counter()
 function_counts = Counter()
 
 paragraph_data = []
+paragraph_text_data = []
 sentence_data = []
 clause_data = []
 syntax_data = []
@@ -195,12 +297,14 @@ sentence_id = 0
 
 
 # ============================================================
-# 6. PARAGRAPH-BY-PARAGRAPH ANALYSIS
+# 7. PARAGRAPH-BY-PARAGRAPH ANALYSIS
 # ============================================================
 
 for paragraph_id, paragraph in enumerate(paragraphs, 1):
 
-    print(f"Analyzing paragraph {paragraph_id}/{len(paragraphs)}")
+    print(
+        f"Analyzing paragraph {paragraph_id}/{len(paragraphs)}"
+    )
 
     tokens = words(paragraph)
 
@@ -208,13 +312,23 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
     frequencies.update(tokens)
 
     # --------------------------------------------------------
-    # 6A. PARAGRAPH WORD FREQUENCIES
+    # 7A. PARAGRAPH TEXT AUDIT
+    # --------------------------------------------------------
+
+    paragraph_text_data.append({
+        "paragraph_id": paragraph_id,
+        "character_count": len(paragraph),
+        "word_count": len(tokens),
+        "paragraph_text": paragraph
+    })
+
+    # --------------------------------------------------------
+    # 7B. PARAGRAPH WORD FREQUENCIES
     # --------------------------------------------------------
 
     word_counts = Counter(tokens)
     paragraph_total = len(tokens)
 
-    # Every word in every paragraph
     for word, count in word_counts.items():
 
         paragraph_word_frequencies.append({
@@ -226,7 +340,6 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
             )
         })
 
-    # Top 20 most frequent words in each paragraph
     for rank, (word, count) in enumerate(
         word_counts.most_common(TOP_MFW), 1
     ):
@@ -242,7 +355,7 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
         })
 
     # --------------------------------------------------------
-    # 6B. PARAGRAPH NLP ANALYSIS
+    # 7C. PARAGRAPH NLP ANALYSIS
     # --------------------------------------------------------
 
     doc = nlp(paragraph)
@@ -384,7 +497,7 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
         })
 
     # --------------------------------------------------------
-    # 6C. PARAGRAPH FEATURES
+    # 7D. PARAGRAPH FEATURES
     # --------------------------------------------------------
 
     paragraph_data.append({
@@ -417,7 +530,7 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
 
 
 # ============================================================
-# 7. WHOLE-BOOK STATISTICS
+# 8. CHAPTER STATISTICS
 # ============================================================
 
 total_words = len(all_words)
@@ -444,20 +557,19 @@ basic = [{
 
 
 # ============================================================
-# 8. EXPORT MAIN DATASETS
+# 9. EXPORT MAIN DATASETS
 # ============================================================
 
 export("basic_features.csv", basic)
 export("paragraph_features.csv", paragraph_data)
+export("paragraph_text.csv", paragraph_text_data)
 export("sentence_features.csv", sentence_data)
 export("clause_analysis.csv", clause_data)
 export("syntactic_features.csv", syntax_data)
 export("phrase_analysis.csv", phrase_data)
 
-# NEW: Multiple most frequent words per paragraph
 export("paragraph_mfw.csv", paragraph_mfw)
 
-# NEW: Complete word frequency distribution per paragraph
 export(
     "paragraph_word_frequencies.csv",
     paragraph_word_frequencies
@@ -465,7 +577,7 @@ export(
 
 
 # ============================================================
-# 9. WHOLE-BOOK WORD FREQUENCIES AND POS
+# 10. CHAPTER WORD FREQUENCIES AND POS
 # ============================================================
 
 export("word_frequencies.csv", [
@@ -497,7 +609,7 @@ export("function_words.csv", [
 
 
 # ============================================================
-# 10. REPETITION: 2- TO 5-WORD SEQUENCES
+# 11. REPETITION: 2- TO 5-WORD SEQUENCES
 # ============================================================
 
 ngrams = Counter()
@@ -525,7 +637,7 @@ export("repetition_analysis.csv", [
 
 
 # ============================================================
-# 11. PARAGRAPH SEQUENTIAL ANALYSIS
+# 12. PARAGRAPH SEQUENTIAL ANALYSIS
 # ============================================================
 
 sequential = []
@@ -562,7 +674,7 @@ export("paragraph_sequential_analysis.csv", sequential)
 
 
 # ============================================================
-# 12. PARAGRAPH ANOMALIES
+# 13. PARAGRAPH ANOMALIES
 # ============================================================
 
 anomalies = []
@@ -601,13 +713,21 @@ export("passage_anomalies.csv", anomalies)
 
 
 # ============================================================
-# 13. REPORT
+# 14. REPORT
 # ============================================================
 
 report = f"""
-STYLOMETRY 3.0 — ANALYSIS REPORT
+STYLOMETRY 3.1 — CHAPTER ANALYSIS REPORT
 
-Source: {HTML.name}
+Source HTML: {HTML.name}
+
+EXTRACTION BOUNDARIES:
+
+Opening:
+{START_MARKER}
+
+Ending:
+{END_MARKER}
 
 Characters: {len(text)}
 Words: {total_words}
@@ -624,7 +744,11 @@ PRIMARY ANALYTICAL UNIT:
 Individual paragraphs in original document order.
 
 PARAGRAPH ANALYSIS:
-Every paragraph independently analyzed.
+Every extracted paragraph independently analyzed.
+
+PARAGRAPH TEXT:
+The complete extracted paragraph text is exported
+to paragraph_text.csv for segmentation verification.
 
 MFW:
 Top {TOP_MFW} most frequent words per paragraph.
@@ -649,6 +773,7 @@ spaCy parsing is an approximation.
 Parser: spaCy en_core_web_sm
 """
 
+
 (RESULTS / "analysis_report.txt").write_text(
     report,
     encoding="utf-8"
@@ -656,7 +781,7 @@ Parser: spaCy en_core_web_sm
 
 
 # ============================================================
-# 14. COMPLETION
+# 15. COMPLETION
 # ============================================================
 
 print("\nANALYSIS COMPLETED")
