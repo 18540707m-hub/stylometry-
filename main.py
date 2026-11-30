@@ -2,20 +2,23 @@
 from pathlib import Path
 import re
 import math
-from collections import Counter, defaultdict
+from collections import Counter
 
 import spacy
 import pandas as pd
 from bs4 import BeautifulSoup
 
-# ==================================================
-# 1. INPUT
-# ==================================================
+
+# ============================================================
+# 1. INPUT AND SETTINGS
+# ============================================================
 
 ROOT = Path(__file__).resolve().parent
 HTML = ROOT / "james-joyce_ulysses (1).html"
 RESULTS = ROOT / "results"
 RESULTS.mkdir(exist_ok=True)
+
+TOP_MFW = 20
 
 if not HTML.exists():
     raise FileNotFoundError(f"HTML file not found: {HTML}")
@@ -27,10 +30,11 @@ soup = BeautifulSoup(
 for tag in soup(["script", "style", "nav", "footer"]):
     tag.decompose()
 
+
 def clean(s):
     return re.sub(r"\s+", " ", s).strip()
 
-# Extract paragraphs in document order.
+
 paragraphs = [
     clean(p.get_text(" ", strip=True))
     for p in soup.find_all("p")
@@ -45,16 +49,18 @@ text = "\n\n".join(paragraphs)
 print("Paragraphs extracted:", len(paragraphs))
 print("Characters extracted:", len(text))
 
-# ==================================================
+
+# ============================================================
 # 2. NLP MODEL
-# ==================================================
+# ============================================================
 
 nlp = spacy.load("en_core_web_sm")
 nlp.max_length = 5_000_000
 
-# ==================================================
+
+# ============================================================
 # 3. HELPERS
-# ==================================================
+# ============================================================
 
 def words(s):
     return re.findall(
@@ -62,66 +68,94 @@ def words(s):
         s.lower()
     )
 
+
 def avg(values):
     return sum(values) / len(values) if values else 0
+
 
 def entropy(tokens):
     if not tokens:
         return 0
+
     counts = Counter(tokens)
     n = len(tokens)
+
     return -sum(
         (c/n) * math.log2(c/n)
         for c in counts.values()
     )
 
+
 def ttr(tokens):
     return len(set(tokens)) / len(tokens) if tokens else 0
+
 
 def mtld(tokens, threshold=0.72):
     if not tokens:
         return 0
 
     def direction(seq):
-        factors, types, count = 0, set(), 0
+        factors = 0
+        types = set()
+        count = 0
+
         for word in seq:
             count += 1
             types.add(word)
+
             if len(types) / count <= threshold:
                 factors += 1
                 types, count = set(), 0
+
         if count and len(types) / count != 1:
-            factors += (1 - len(types)/count) / (1-threshold)
+            factors += (
+                1 - len(types) / count
+            ) / (1 - threshold)
+
         return factors
 
-    factors = (direction(tokens) + direction(tokens[::-1])) / 2
+    factors = (
+        direction(tokens) + direction(tokens[::-1])
+    ) / 2
+
     return len(tokens) / factors if factors else len(tokens)
+
 
 def hdd(tokens, sample=42):
     n = len(tokens)
+
     if not n:
         return 0
+
     sample = min(sample, n)
     counts = Counter(tokens)
     expected = 0
+
     for f in counts.values():
-        if n-f < sample:
+        if n - f < sample:
             probability = 1
         else:
             probability = 1 - (
-                math.comb(n-f, sample) / math.comb(n, sample)
+                math.comb(n-f, sample) /
+                math.comb(n, sample)
             )
+
         expected += probability
+
     return expected / sample
+
 
 def export(name, rows):
     pd.DataFrame(rows).to_csv(
-        RESULTS / name, index=False, encoding="utf-8-sig"
+        RESULTS / name,
+        index=False,
+        encoding="utf-8-sig"
     )
 
-# ==================================================
-# 4. ANALYSIS
-# ==================================================
+
+# ============================================================
+# 4. LINGUISTIC CATEGORIES
+# ============================================================
 
 function_words = set("""
 a an the and or but if because although while of in on at
@@ -132,10 +166,16 @@ are was were be been being do does did have has had can
 could may might must shall should will would not no nor so yet
 """.split())
 
+
 subordinate_labels = {
     "advcl", "ccomp", "xcomp", "relcl",
     "acl", "csubj", "csubjpass"
 }
+
+
+# ============================================================
+# 5. DATA STORAGE
+# ============================================================
 
 all_words = []
 frequencies = Counter()
@@ -148,24 +188,75 @@ clause_data = []
 syntax_data = []
 phrase_data = []
 
+paragraph_mfw = []
+paragraph_word_frequencies = []
+
 sentence_id = 0
+
+
+# ============================================================
+# 6. PARAGRAPH-BY-PARAGRAPH ANALYSIS
+# ============================================================
 
 for paragraph_id, paragraph in enumerate(paragraphs, 1):
 
+    print(f"Analyzing paragraph {paragraph_id}/{len(paragraphs)}")
+
     tokens = words(paragraph)
+
     all_words.extend(tokens)
     frequencies.update(tokens)
+
+    # --------------------------------------------------------
+    # 6A. PARAGRAPH WORD FREQUENCIES
+    # --------------------------------------------------------
+
+    word_counts = Counter(tokens)
+    paragraph_total = len(tokens)
+
+    # Every word in every paragraph
+    for word, count in word_counts.items():
+
+        paragraph_word_frequencies.append({
+            "paragraph_id": paragraph_id,
+            "word": word,
+            "frequency": count,
+            "relative_frequency": (
+                count / paragraph_total if paragraph_total else 0
+            )
+        })
+
+    # Top 20 most frequent words in each paragraph
+    for rank, (word, count) in enumerate(
+        word_counts.most_common(TOP_MFW), 1
+    ):
+
+        paragraph_mfw.append({
+            "paragraph_id": paragraph_id,
+            "rank": rank,
+            "word": word,
+            "frequency": count,
+            "relative_frequency": (
+                count / paragraph_total if paragraph_total else 0
+            )
+        })
+
+    # --------------------------------------------------------
+    # 6B. PARAGRAPH NLP ANALYSIS
+    # --------------------------------------------------------
 
     doc = nlp(paragraph)
     sentences = list(doc.sents)
 
     sentence_lengths = []
     subordinate_total = 0
-    dependency_distances = []
+    paragraph_dependency_distances = []
     paragraph_pos = Counter()
 
     for sentence in sentences:
+
         sw = words(sentence.text)
+
         if not sw:
             continue
 
@@ -177,7 +268,10 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
             if not t.is_space and not t.is_punct
         ]
 
-        pos = Counter(t.pos_ for t in parsed if t.pos_)
+        pos = Counter(
+            t.pos_ for t in parsed if t.pos_
+        )
+
         pos_totals.update(pos)
         paragraph_pos.update(pos)
 
@@ -186,7 +280,8 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
                 function_counts[token.lower_] += 1
 
         subordinate = [
-            t for t in parsed if t.dep_ in subordinate_labels
+            t for t in parsed
+            if t.dep_ in subordinate_labels
         ]
 
         finite = [
@@ -197,6 +292,7 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
 
         subordinate_total += len(subordinate)
 
+        # Clause indicators
         clause_data.append({
             "paragraph_id": paragraph_id,
             "sentence_id": sentence_id,
@@ -206,16 +302,24 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
             ),
             "subordinate_count": len(subordinate),
             "finite_verbs": len(finite),
-            "verb_count": sum(t.pos_ == "VERB" for t in parsed),
-            "auxiliary_count": sum(t.pos_ == "AUX" for t in parsed)
+            "verb_count": sum(
+                t.pos_ == "VERB" for t in parsed
+            ),
+            "auxiliary_count": sum(
+                t.pos_ == "AUX" for t in parsed
+            )
         })
 
+        # Dependency distances
         distances = [
             abs(t.i - t.head.i)
-            for t in parsed if t.dep_ != "ROOT"
+            for t in parsed
+            if t.dep_ != "ROOT"
         ]
-        dependency_distances.extend(distances)
 
+        paragraph_dependency_distances.extend(distances)
+
+        # Syntactic features
         syntax_data.append({
             "paragraph_id": paragraph_id,
             "sentence_id": sentence_id,
@@ -250,7 +354,11 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
         # Prepositional phrases
         for token in parsed:
             if token.dep_ == "prep":
-                phrase = " ".join(t.text for t in token.subtree)
+
+                phrase = " ".join(
+                    t.text for t in token.subtree
+                )
+
                 phrase_data.append({
                     "paragraph_id": paragraph_id,
                     "sentence_id": sentence_id,
@@ -259,6 +367,7 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
                     "word_count": len(words(phrase))
                 })
 
+        # Sentence features
         sentence_data.append({
             "paragraph_id": paragraph_id,
             "sentence_id": sentence_id,
@@ -267,10 +376,16 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
             "unique_words": len(set(sw)),
             "type_token_ratio": ttr(sw),
             "entropy": entropy(sw),
-            "average_word_length": avg([len(w) for w in sw]),
+            "average_word_length": avg(
+                [len(w) for w in sw]
+            ),
             "subordinate_count": len(subordinate),
             "finite_verbs": len(finite)
         })
+
+    # --------------------------------------------------------
+    # 6C. PARAGRAPH FEATURES
+    # --------------------------------------------------------
 
     paragraph_data.append({
         "paragraph_id": paragraph_id,
@@ -282,23 +397,28 @@ for paragraph_id, paragraph in enumerate(paragraphs, 1):
         "mtld": mtld(tokens),
         "hdd": hdd(tokens),
         "entropy": entropy(tokens),
-        "average_word_length": avg([len(w) for w in tokens]),
+        "average_word_length": avg(
+            [len(w) for w in tokens]
+        ),
         "average_sentence_length": avg(sentence_lengths),
         "sentence_length_stddev": (
             pd.Series(sentence_lengths).std(ddof=0)
             if sentence_lengths else 0
         ),
         "subordinate_count": subordinate_total,
-        "average_dependency_distance": avg(dependency_distances),
+        "average_dependency_distance": avg(
+            paragraph_dependency_distances
+        ),
         "noun_count": paragraph_pos["NOUN"],
         "verb_count": paragraph_pos["VERB"],
         "adjective_count": paragraph_pos["ADJ"],
         "adverb_count": paragraph_pos["ADV"]
     })
 
-# ==================================================
-# 5. WHOLE-BOOK STATISTICS
-# ==================================================
+
+# ============================================================
+# 7. WHOLE-BOOK STATISTICS
+# ============================================================
 
 total_words = len(all_words)
 
@@ -313,11 +433,19 @@ basic = [{
     "mtld": mtld(all_words),
     "hdd": hdd(all_words),
     "entropy": entropy(all_words),
-    "average_word_length": avg([len(w) for w in all_words]),
+    "average_word_length": avg(
+        [len(w) for w in all_words]
+    ),
     "average_sentence_length": (
-        total_words / len(sentence_data) if sentence_data else 0
+        total_words / len(sentence_data)
+        if sentence_data else 0
     )
 }]
+
+
+# ============================================================
+# 8. EXPORT MAIN DATASETS
+# ============================================================
 
 export("basic_features.csv", basic)
 export("paragraph_features.csv", paragraph_data)
@@ -326,38 +454,60 @@ export("clause_analysis.csv", clause_data)
 export("syntactic_features.csv", syntax_data)
 export("phrase_analysis.csv", phrase_data)
 
-# ==================================================
-# 6. WORD FREQUENCIES AND POS
-# ==================================================
+# NEW: Multiple most frequent words per paragraph
+export("paragraph_mfw.csv", paragraph_mfw)
+
+# NEW: Complete word frequency distribution per paragraph
+export(
+    "paragraph_word_frequencies.csv",
+    paragraph_word_frequencies
+)
+
+
+# ============================================================
+# 9. WHOLE-BOOK WORD FREQUENCIES AND POS
+# ============================================================
 
 export("word_frequencies.csv", [
     {
         "word": w,
         "frequency": c,
-        "relative_frequency": c / total_words if total_words else 0
+        "relative_frequency": (
+            c / total_words if total_words else 0
+        )
     }
     for w, c in frequencies.most_common()
 ])
 
 export("pos_analysis.csv", [
-    {"part_of_speech": p, "count": c}
+    {
+        "part_of_speech": p,
+        "count": c
+    }
     for p, c in pos_totals.most_common()
 ])
 
 export("function_words.csv", [
-    {"word": w, "frequency": c}
+    {
+        "word": w,
+        "frequency": c
+    }
     for w, c in function_counts.most_common()
 ])
 
-# ==================================================
-# 7. REPETITION: 2- TO 5-WORD SEQUENCES
-# ==================================================
+
+# ============================================================
+# 10. REPETITION: 2- TO 5-WORD SEQUENCES
+# ============================================================
 
 ngrams = Counter()
 
 for paragraph in paragraphs:
+
     tokens = words(paragraph)
+
     for n in range(2, 6):
+
         ngrams.update(
             tuple(tokens[i:i+n])
             for i in range(len(tokens)-n+1)
@@ -369,37 +519,51 @@ export("repetition_analysis.csv", [
         "length": len(g),
         "frequency": c
     }
-    for g, c in ngrams.most_common() if c >= 2
+    for g, c in ngrams.most_common()
+    if c >= 2
 ])
 
-# ==================================================
-# 8. PARAGRAPH SEQUENTIAL ANALYSIS
-# ==================================================
+
+# ============================================================
+# 11. PARAGRAPH SEQUENTIAL ANALYSIS
+# ============================================================
 
 sequential = []
 
 for i in range(1, len(paragraph_data)):
+
     previous = paragraph_data[i-1]
     current = paragraph_data[i]
 
     a = set(words(paragraphs[i-1]))
     b = set(words(paragraphs[i]))
+
     union = a | b
 
     sequential.append({
         "previous_paragraph": i,
         "paragraph_id": i+1,
-        "word_count_change": current["word_count"] - previous["word_count"],
-        "ttr_change": current["type_token_ratio"] - previous["type_token_ratio"],
-        "entropy_change": current["entropy"] - previous["entropy"],
-        "vocabulary_similarity": len(a & b) / len(union) if union else 0
+        "word_count_change": (
+            current["word_count"] - previous["word_count"]
+        ),
+        "ttr_change": (
+            current["type_token_ratio"] -
+            previous["type_token_ratio"]
+        ),
+        "entropy_change": (
+            current["entropy"] - previous["entropy"]
+        ),
+        "vocabulary_similarity": (
+            len(a & b) / len(union) if union else 0
+        )
     })
 
 export("paragraph_sequential_analysis.csv", sequential)
 
-# ==================================================
-# 9. ANOMALIES
-# ==================================================
+
+# ============================================================
+# 12. PARAGRAPH ANOMALIES
+# ============================================================
 
 anomalies = []
 
@@ -410,7 +574,9 @@ for metric in [
     "subordinate_count",
     "average_dependency_distance"
 ]:
+
     values = [r[metric] for r in paragraph_data]
+
     mean = avg(values)
     sd = pd.Series(values).std(ddof=0)
 
@@ -418,8 +584,11 @@ for metric in [
         continue
 
     for row in paragraph_data:
+
         z = (row[metric] - mean) / sd
+
         if abs(z) >= 2:
+
             anomalies.append({
                 "paragraph_id": row["paragraph_id"],
                 "metric": metric,
@@ -430,14 +599,16 @@ for metric in [
 
 export("passage_anomalies.csv", anomalies)
 
-# ==================================================
-# 10. REPORT
-# ==================================================
+
+# ============================================================
+# 13. REPORT
+# ============================================================
 
 report = f"""
-STYLOMETRY 2.0 — ANALYSIS REPORT
+STYLOMETRY 3.0 — ANALYSIS REPORT
 
 Source: {HTML.name}
+
 Characters: {len(text)}
 Words: {total_words}
 Unique words: {len(set(all_words))}
@@ -449,23 +620,49 @@ MTLD: {basic[0]['mtld']}
 HD-D: {basic[0]['hdd']}
 Lexical entropy: {basic[0]['entropy']}
 
-Paragraphs are the primary sequential units.
-No arbitrary fixed-size word windows were used.
+PRIMARY ANALYTICAL UNIT:
+Individual paragraphs in original document order.
 
+PARAGRAPH ANALYSIS:
+Every paragraph independently analyzed.
+
+MFW:
+Top {TOP_MFW} most frequent words per paragraph.
+All paragraph-level word frequencies also exported.
+
+SEQUENTIAL ANALYSIS:
+Adjacent paragraph comparisons.
+Vocabulary overlap and feature changes.
+
+SYNTAX:
+Sentence-level dependency analysis.
+Clause indicators and phrase extraction.
+Paragraph-specific dependency distances.
+
+LIMITATIONS:
 Clause counts are dependency-label indicators,
 not fully validated clause segmentation.
-Phrase extraction currently includes noun and
+Phrase extraction includes noun and
 prepositional phrase indicators.
+spaCy parsing is an approximation.
 
 Parser: spaCy en_core_web_sm
 """
 
 (RESULTS / "analysis_report.txt").write_text(
-    report, encoding="utf-8"
+    report,
+    encoding="utf-8"
 )
 
-print("ANALYSIS COMPLETED")
+
+# ============================================================
+# 14. COMPLETION
+# ============================================================
+
+print("\nANALYSIS COMPLETED")
+print("==================")
 print("Words:", total_words)
 print("Paragraphs:", len(paragraphs))
 print("Sentences:", len(sentence_data))
+print("MFW per paragraph:", TOP_MFW)
 print("Results saved in:", RESULTS)
