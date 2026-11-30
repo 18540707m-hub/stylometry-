@@ -43,7 +43,16 @@ paragraphs = [
 
 if not paragraphs:
     raise ValueError("No paragraphs found in HTML.")
+print("\nPARAGRAPH SEGMENTATION CHECK")
+print("============================")
 
+print("Total paragraphs:", len(paragraphs))
+
+for i, p in enumerate(paragraphs[:15], 1):
+    print(f"\nPARAGRAPH {i}")
+    print("Words:", len(words(p)) if 'words' in globals() else len(p.split()))
+    print("Beginning:", p[:150])
+    print("Ending:", p[-100:])
 
 # ============================================================
 # 2. EXTRACT ONLY THE TARGET CHAPTER
