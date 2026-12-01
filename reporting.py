@@ -1,628 +1,312 @@
-"""
-ALLILUYA - Research Reporting Layer
-Version 2.1
+"""ALLILUYA reporting layer, version 3.0.
 
-Creates:
-  results/Research_Report.html
-  results/Research_Report.md
-  results/Research_Data.json
+Runs the 55-metric engine over analysis_pipeline.py CSV exports, computes the
+relational/cross-scale metrics where the necessary units exist, and screens
+all combinations of one, two and three registry objects against eight
+relationship families.
 
-Research baseline:
-  50 selected metrics (M001-M050)
-  Combinations of sizes 1, 2, and 3
-
-The master registry is retained in full. Metrics without observations
-are reported as unobserved, not as calculated results.
+Thematic groups are never inferred from paragraph position. They must be
+provided by the researcher in results/thematic_groups.csv.
 """
 
 import csv
 import json
 import math
 import html
-from pathlib import Path
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 
 from metric_registry import METRIC_REGISTRY, validate_registry, registry_summary
-
+from metric_engine import compute_all, load_csv, words
+from relationship_analysis import run_relationship_analysis, FAMILIES
 
 ROOT = Path(__file__).resolve().parent
 RESULTS = ROOT / "results"
 RESULTS.mkdir(exist_ok=True)
-
 OUTPUT_JSON = RESULTS / "Research_Data.json"
 OUTPUT_MD = RESULTS / "Research_Report.md"
 OUTPUT_HTML = RESULTS / "Research_Report.html"
-
+OUTPUT_RELATIONS = RESULTS / "metric_relationships.jsonl"
+OUTPUT_FAMILY_ASSESSMENTS = RESULTS / "relationship_family_assessments.jsonl"
+OUTPUT_FAMILY_SUMMARY = RESULTS / "relationship_family_summary.json"
 SOURCE_HTML = "james-joyce_ulysses (1).html"
-SELECTED_IDS = [f"M{i:03d}" for i in range(1, 51)]
-EXCLUDED_IDS = [f"M{i:03d}" for i in range(51, 56)]
+SELECTED_IDS = [f"M{i:03d}" for i in range(1, 56)]
 COMBINATION_SIZES = (1, 2, 3)
-
-CSV_FILES = [
-    "basic_features.csv",
-    "paragraph_features.csv",
-    "paragraph_text.csv",
-    "sentence_features.csv",
-    "clause_analysis.csv",
-    "syntactic_features.csv",
-    "phrase_analysis.csv",
-    "paragraph_mfw.csv",
-    "paragraph_word_frequencies.csv",
-    "word_frequencies.csv",
-    "pos_analysis.csv",
-    "function_words.csv",
-    "repetition_analysis.csv",
-    "paragraph_sequential_analysis.csv",
-    "passage_anomalies.csv",
+CSV_NAMES = [
+    "basic_features", "paragraph_features", "paragraph_text", "sentence_features",
+    "clause_analysis", "syntactic_features", "phrase_analysis", "paragraph_mfw",
+    "paragraph_word_frequencies", "word_frequencies", "pos_analysis", "function_words",
+    "repetition_analysis", "paragraph_sequential_analysis", "passage_anomalies"
 ]
 
-# metric_id: {dataset: (column_name, scale)}
-# Only currently exported observations are mapped here.
-METRIC_MAP = {
-    "M001": {"basic_features": ("characters", "chapter"),
-             "paragraph_features": ("character_count", "paragraph")},
-    "M002": {"basic_features": ("words", "chapter"),
-             "paragraph_features": ("word_count", "paragraph"),
-             "sentence_features": ("word_count", "sentence")},
-    "M003": {"basic_features": ("unique_words", "chapter"),
-             "paragraph_features": ("unique_words", "paragraph"),
-             "sentence_features": ("unique_words", "sentence")},
-    "M004": {"basic_features": ("type_token_ratio", "chapter"),
-             "paragraph_features": ("type_token_ratio", "paragraph"),
-             "sentence_features": ("type_token_ratio", "sentence")},
-    "M005": {"basic_features": ("mtld", "chapter"),
-             "paragraph_features": ("mtld", "paragraph")},
-    "M006": {"basic_features": ("hdd", "chapter"),
-             "paragraph_features": ("hdd", "paragraph")},
-    "M007": {"basic_features": ("entropy", "chapter"),
-             "paragraph_features": ("entropy", "paragraph"),
-             "sentence_features": ("entropy", "sentence")},
-    "M008": {"basic_features": ("average_word_length", "chapter"),
-             "paragraph_features": ("average_word_length", "paragraph"),
-             "sentence_features": ("average_word_length", "sentence")},
-    "M014": {"basic_features": ("sentences", "chapter"),
-             "paragraph_features": ("sentence_count", "paragraph")},
-    "M015": {"basic_features": ("average_sentence_length", "chapter"),
-             "paragraph_features": ("average_sentence_length", "paragraph")},
-    "M016": {"paragraph_features": ("sentence_length_stddev", "paragraph")},
-    "M017": {"paragraph_features": ("subordinate_count", "paragraph"),
-             "syntactic_features": ("subordinate_count", "sentence")},
-    "M036": {"paragraph_features": ("average_dependency_distance", "paragraph"),
-             "syntactic_features": ("mean_dependency_distance", "sentence")},
-    "M038": {"syntactic_features": ("maximum_tree_depth", "sentence")},
-    "M043": {"paragraph_features": ("noun_count", "paragraph"),
-             "syntactic_features": ("noun_count", "sentence")},
-    "M044": {"paragraph_features": ("verb_count", "paragraph"),
-             "syntactic_features": ("verb_count", "sentence")},
-    "M045": {"paragraph_features": ("adjective_count", "paragraph"),
-             "syntactic_features": ("adjective_count", "sentence")},
-    "M046": {"paragraph_features": ("adverb_count", "paragraph"),
-             "syntactic_features": ("adverb_count", "sentence")},
-}
+
+def load_all_csvs():
+    return {name: load_csv(RESULTS / f"{name}.csv") for name in CSV_NAMES}
 
 
-def number(value):
-    if value is None or value == "":
-        return None
-    try:
-        x = float(value)
-        if not math.isfinite(x):
-            return None
-        return int(x) if x.is_integer() else x
-    except (ValueError, TypeError):
-        return value
+def lexical_similarity(a, b):
+    wa, wb = words(a), words(b)
+    ca, cb = Counter(wa), Counter(wb)
+    sa, sb = set(ca), set(cb)
+    union = sa | sb
+    jaccard = len(sa & sb) / len(union) if union else 0.0
+    dot = sum(ca[t] * cb.get(t, 0) for t in ca)
+    na = math.sqrt(sum(v*v for v in ca.values()))
+    nb = math.sqrt(sum(v*v for v in cb.values()))
+    cosine = dot / (na*nb) if na and nb else 0.0
+    containment = len(sa & sb) / min(len(sa), len(sb)) if sa and sb else 0.0
+    return {"jaccard": jaccard, "cosine": cosine, "containment": containment,
+            "shared_types": len(sa & sb), "source_types": len(sa), "target_types": len(sb)}
 
 
-def load_datasets():
-    datasets = {}
-    for filename in CSV_FILES:
-        path = RESULTS / filename
-        if not path.exists():
-            datasets[filename[:-4]] = []
-            continue
-        with path.open("r", encoding="utf-8-sig", newline="") as f:
-            rows = []
-            for row in csv.DictReader(f):
-                rows.append({k: number(v) for k, v in row.items()})
-            datasets[filename[:-4]] = rows
-    return datasets
+def relation_label(scores):
+    # This is a lexical-overlap classification, not a semantic reading of Joyce.
+    if scores["jaccard"] >= 0.50:
+        return "high_lexical_overlap"
+    if scores["jaccard"] >= 0.20:
+        return "moderate_lexical_overlap"
+    return "low_lexical_overlap"
 
 
-def selected_registry():
-    missing = [mid for mid in SELECTED_IDS if mid not in METRIC_REGISTRY]
-    if missing:
-        raise RuntimeError("Missing selected registry IDs: " + ", ".join(missing))
-    return {mid: METRIC_REGISTRY[mid] for mid in SELECTED_IDS}
+def build_relations(engine):
+    rows = []
+    stext, spid = engine["sentence_text"], engine["sentence_pid"]
+    ptext = engine["paragraph_text"]
+    sids = sorted(stext)
+    pids = sorted(ptext)
+    group_by_pid = defaultdict(list)
+    for g in engine["groups"]:
+        for pid in g["paragraph_ids"]:
+            group_by_pid[pid].append(g)
+
+    def add(mid, scale, source_id, target_id, source_text, target_text, extra=None):
+        scores = lexical_similarity(source_text, target_text)
+        value = {**scores, "lexical_relation": relation_label(scores),
+                 "semantic_relation": "not_manually_classified"}
+        if extra: value.update(extra)
+        rows.append({"metric_id": mid, "scale": scale, "source_id": source_id,
+                     "target_id": target_id, "value": value,
+                     "independently_validated": False})
+
+    # M047: adjacent sentence pairs. The complete all-pairs graph can be added later;
+    # adjacency gives a reproducible local transition baseline.
+    for a, b in zip(sids, sids[1:]):
+        add("M047", "sentence", a, b, stext[a], stext[b], {"target_scale":"sentence", "paragraph_transition": spid[a] != spid[b]})
+    # M048: adjacent paragraph pairs.
+    for a, b in zip(pids, pids[1:]):
+        add("M048", "paragraph", a, b, ptext[a], ptext[b], {"target_scale":"paragraph"})
+    # M050: sentence-to-containing-paragraph alignment.
+    for sid in sids:
+        pid = spid[sid]
+        add("M050", "sentence", sid, pid, stext[sid], ptext.get(pid, ""), {"target_scale":"paragraph"})
+    # M052: sentence-to-chapter alignment.
+    chapter = "\n".join(ptext[k] for k in pids)
+    for sid in sids:
+        add("M052", "sentence", sid, "chapter", stext[sid], chapter, {"target_scale":"chapter"})
+    # M054: paragraph-to-chapter alignment.
+    for pid in pids:
+        add("M054", "paragraph", pid, "chapter", ptext[pid], chapter, {"target_scale":"chapter"})
+
+    groups = engine["groups"]
+    group_text = {}
+    for g in groups:
+        group_text[g["group_id"]] = "\n".join(ptext[pid] for pid in g["paragraph_ids"] if pid in ptext)
+    # M049: all unordered thematic-group pairs.
+    for i, ga in enumerate(groups):
+        for gb in groups[i+1:]:
+            add("M049", "group", ga["group_id"], gb["group_id"],
+                group_text[ga["group_id"]], group_text[gb["group_id"]], {"target_scale":"group"})
+    # M051: sentence-to-thematic-group alignments, allowing overlap.
+    for sid in sids:
+        pid = spid[sid]
+        for g in group_by_pid.get(pid, []):
+            add("M051", "sentence", sid, g["group_id"], stext[sid], group_text[g["group_id"]], {"target_scale":"group"})
+    # M053: paragraph-to-thematic-group alignments, allowing overlap.
+    for pid in pids:
+        for g in group_by_pid.get(pid, []):
+            add("M053", "paragraph", pid, g["group_id"], ptext[pid], group_text[g["group_id"]], {"target_scale":"group"})
+    # M055: thematic-group-to-chapter alignments.
+    for gid, text in group_text.items():
+        add("M055", "group", gid, "chapter", text, chapter, {"target_scale":"chapter"})
+    return rows
 
 
-def collect_observations(datasets, registry):
-    observations = []
-    for mid, dataset_map in METRIC_MAP.items():
-        if mid not in registry:
-            continue
-        metric = registry[mid]
-        for dataset_name, (column, scale) in dataset_map.items():
-            for row in datasets.get(dataset_name, []):
-                value = row.get(column)
-                if value is None:
-                    continue
-                observations.append({
-                    "metric_id": mid,
-                    "metric_name": metric["name"],
-                    "family": metric["family"],
-                    "level": metric["level"],
-                    "scale": scale,
-                    "value": value,
-                    "source_dataset": dataset_name,
-                    "source_column": column,
-                    "paragraph_id": row.get("paragraph_id"),
-                    "sentence_id": row.get("sentence_id"),
-                    "registry_status": metric["status"],
-                    "independently_validated": False,
-                })
-    return observations
-
-
-def make_coverage(observations, registry):
-    result = {}
-    for mid, metric in registry.items():
-        obs = [o for o in observations if o["metric_id"] == mid]
-        counts = {}
-        for item in obs:
-            counts[item["scale"]] = counts.get(item["scale"], 0) + 1
-        result[mid] = {
-            "name": metric["name"],
-            "family": metric["family"],
-            "level": metric["level"],
-            "registry_status": metric["status"],
+def make_coverage(observations, relations):
+    counts = defaultdict(Counter)
+    for o in observations:
+        counts[o["metric_id"]][o["scale"]] += 1
+    for r in relations:
+        counts[r["metric_id"]][r["scale"]] += 1
+    out = {}
+    for mid, metric in METRIC_REGISTRY.items():
+        out[mid] = {
+            "name": metric["name"], "family": metric["family"],
+            "analysis_type": metric["analysis_type"], "implementation_status": metric["status"],
+            "validation_status": metric["validation_status"],
             "registered_scales": metric["scales"],
-            "declared_implemented_scales": metric["implemented_scales"],
-            "observed_scales": sorted(counts),
-            "observation_counts_by_scale": counts,
-            "observed_in_current_run": bool(obs),
+            "observed_scales": sorted(counts[mid]),
+            "observation_counts_by_scale": dict(counts[mid]),
+            "observed_in_current_run": bool(counts[mid]),
             "independently_validated": False,
+            "implementation_note": metric.get("implementation_note", "")
         }
-    return result
+    return out
 
 
 def combination_summary():
     n = len(SELECTED_IDS)
-    counts = {str(r): math.comb(n, r) for r in COMBINATION_SIZES}
-    return {
-        "selected_object_count": n,
-        "combination_sizes": list(COMBINATION_SIZES),
-        "counts_by_size": counts,
-        "total_combinations": sum(counts.values()),
-        "note": "Unordered combinations without replacement; counts do not establish semantic or categorical validity.",
-    }
+    counts = {str(k): math.comb(n, k) for k in COMBINATION_SIZES}
+    return {"selected_object_count": n, "combination_sizes": list(COMBINATION_SIZES),
+            "counts_by_size": counts, "total_combinations": sum(counts.values()),
+            "note": "Unordered combinations without replacement. Candidate combinations are not automatically valid morphisms or higher cells."}
 
 
-def validate_data(datasets):
+def integrity_check(datasets, engine):
     errors, warnings = [], []
-    paragraphs = datasets["paragraph_features"]
-    paragraph_text = datasets["paragraph_text"]
-    sentences = datasets["sentence_features"]
-    syntax = datasets["syntactic_features"]
-    basic = datasets["basic_features"]
-
-    paragraph_words = sum((r.get("word_count") or 0) for r in paragraphs)
-    chapter_words = basic[0].get("words") if basic else None
-    sentence_words = sum((r.get("word_count") or 0) for r in sentences)
-
-    if chapter_words is not None and paragraph_words != chapter_words:
-        warnings.append("Paragraph word totals differ from chapter word total.")
-    if sentence_words != paragraph_words:
-        warnings.append("Sentence word totals differ from paragraph word totals.")
-    if len(paragraphs) != len(paragraph_text):
-        warnings.append("Paragraph feature and paragraph text record counts differ.")
-
-    pids = [r.get("paragraph_id") for r in paragraphs]
-    sids = [r.get("sentence_id") for r in sentences]
-    if len(pids) != len(set(pids)):
-        errors.append("Duplicate paragraph IDs.")
-    if len(sids) != len(set(sids)):
-        errors.append("Duplicate sentence IDs.")
-
-    sentence_counts = {}
-    for row in sentences:
-        pid = row.get("paragraph_id")
-        sentence_counts[pid] = sentence_counts.get(pid, 0) + 1
-    sentence_mismatches = []
-    for row in paragraphs:
-        pid = row.get("paragraph_id")
-        expected = row.get("sentence_count") or 0
-        actual = sentence_counts.get(pid, 0)
-        if expected != actual:
-            sentence_mismatches.append({
-                "paragraph_id": pid, "expected": expected, "actual": actual
-            })
-    if sentence_mismatches:
-        warnings.append("Paragraph sentence counts differ from sentence records.")
-
-    pos_fields = ("noun_count", "verb_count", "adjective_count", "adverb_count")
-    pos_mismatches = []
-    for field in pos_fields:
-        p_total = sum((r.get(field) or 0) for r in paragraphs)
-        s_total = sum((r.get(field) or 0) for r in syntax)
-        if p_total != s_total:
-            pos_mismatches.append({
-                "field": field, "paragraph_total": p_total, "sentence_total": s_total
-            })
-    if pos_mismatches:
-        warnings.append("Paragraph and sentence POS totals differ.")
-
-    negative_values = []
-    for row in paragraphs:
-        for field, value in row.items():
-            if isinstance(value, (int, float)) and value < 0:
-                negative_values.append({
-                    "paragraph_id": row.get("paragraph_id"),
-                    "field": field, "value": value
-                })
-    if negative_values:
-        errors.append("Negative numeric values found in paragraph metrics.")
-
-    return {
-        "successful": not errors,
-        "errors": errors,
-        "warnings": warnings,
-        "checks": {
-            "paragraph_word_total": paragraph_words,
-            "chapter_word_total": chapter_words,
-            "sentence_word_total": sentence_words,
-            "paragraph_feature_records": len(paragraphs),
-            "paragraph_text_records": len(paragraph_text),
-            "sentence_records": len(sentences),
-            "sentence_count_mismatches": sentence_mismatches,
-            "pos_mismatches": pos_mismatches,
-            "negative_values": negative_values,
-            "unique_paragraph_ids": len(pids) == len(set(pids)),
-            "unique_sentence_ids": len(sids) == len(set(sids)),
-        },
-    }
+    source_p = datasets["paragraph_features"]
+    source_s = datasets["sentence_features"]
+    pids = [int(x["paragraph_id"]) for x in source_p if x.get("paragraph_id")]
+    sids = [int(x["sentence_id"]) for x in source_s if x.get("sentence_id")]
+    if len(pids) != len(set(pids)): errors.append("Duplicate paragraph IDs in source CSV.")
+    if len(sids) != len(set(sids)): errors.append("Duplicate sentence IDs in source CSV.")
+    pwords = sum(int(float(x.get("word_count") or 0)) for x in source_p)
+    swords = sum(int(float(x.get("word_count") or 0)) for x in source_s)
+    if pwords != swords: warnings.append("Source paragraph and sentence word totals differ.")
+    if len(engine["paragraph_features"]) != len(source_p): warnings.append("Paragraph feature count differs from source paragraph CSV.")
+    if len(engine["sentence_features"]) != len(source_s): warnings.append("Sentence feature count differs from source sentence CSV.")
+    group_ids = set()
+    invalid_group_pids = []
+    for g in engine["groups"]:
+        if g["group_id"] in group_ids: errors.append(f"Duplicate thematic group ID: {g['group_id']}")
+        group_ids.add(g["group_id"])
+        invalid_group_pids.extend(pid for pid in g["paragraph_ids"] if pid not in set(pids))
+    if invalid_group_pids: errors.append("Thematic groups contain unknown paragraph IDs: " + str(sorted(set(invalid_group_pids))))
+    return {"successful": not errors, "errors": errors, "warnings": warnings,
+            "checks": {"source_paragraphs":len(source_p),"source_sentences":len(source_s),
+                       "paragraph_word_total":pwords,"sentence_word_total":swords,
+                       "unique_paragraph_ids":len(pids)==len(set(pids)),
+                       "unique_sentence_ids":len(sids)==len(set(sids)),
+                       "thematic_group_count":len(engine["groups"])}}
 
 
-def write_json(datasets, observations, coverage, registry, integrity, combos):
-    reg_errors, reg_warnings = validate_registry()
-    analysis_report = (RESULTS / "analysis_report.txt")
-    report_text = analysis_report.read_text(encoding="utf-8") if analysis_report.exists() else None
-
+def write_json(datasets, engine, relations, coverage, integrity, combos, family_summary):
     bundle = {
-        "metadata": {
-            "project": "ALLILUYA",
-            "research_project": "Ulysses Chapter 1",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
-            "source_file": SOURCE_HTML,
-            "selected_metric_ids": SELECTED_IDS,
-            "excluded_metric_ids": EXCLUDED_IDS,
-        },
-        "research_design": {
-            "selected_object_count": 50,
-            "combination_analysis": combos,
-            "categorical_status": (
-                "Candidate 0-cell selection and combination analysis. "
-                "Morphisms and higher cells require separate analysis."
-            ),
-        },
-        "registry": {
-            "summary": registry_summary(),
-            "selected_metrics": registry,
-            "complete_registry": METRIC_REGISTRY,
-            "validation": {
-                "errors": reg_errors,
-                "warnings": reg_warnings,
-                "successful": not reg_errors,
-            },
-        },
-        "data_validation": integrity,
-        "methodology": {
-            "primary_dataset": "Ulysses Chapter 1",
-            "primary_unit": "Original paragraph",
-            "secondary_unit": "Sentence",
-            "parser": "spaCy en_core_web_sm",
-            "tokenization": "Lowercase regex tokens with internal apostrophes.",
-            "entropy": "Shannon entropy, base 2.",
-            "dependency_distance": "Absolute linear token distance to dependency head.",
-            "clause_analysis": "Dependency-label indicators, not fully validated clause segmentation.",
-            "validation_note": "An observation in the output does not mean the metric has been independently validated.",
-            "analysis_pipeline_report": report_text,
-        },
-        "run": {
-            "datasets": datasets,
-            "metric_observations": observations,
-            "metric_coverage": coverage,
-        },
-    }
-    with OUTPUT_JSON.open("w", encoding="utf-8") as f:
-        json.dump(bundle, f, indent=2, ensure_ascii=False, allow_nan=False)
+        "metadata": {"project":"ALLILUYA", "research_project":"Ulysses Chapter 1",
+                     "generated_at":datetime.now(timezone.utc).isoformat(), "source_file":SOURCE_HTML,
+                     "selected_metric_ids":SELECTED_IDS, "excluded_metric_ids":[]},
+        "research_design": {"selected_object_count":55, "combination_analysis":combos,
+            "relationship_families":FAMILIES,
+            "categorical_status":"Metric candidates and relationship-family assessments are exploratory. No candidate is automatically a categorical morphism or higher cell."},
+        "registry": {"summary":registry_summary(), "selected_metrics":METRIC_REGISTRY,
+                     "complete_registry":METRIC_REGISTRY,
+                     "validation":{"errors":validate_registry()[0],"warnings":validate_registry()[1],"successful":not validate_registry()[0]}},
+        "data_validation":integrity,
+        "methodology": {"primary_dataset":"Ulysses Chapter 1", "primary_unit":"Original paragraph",
+            "secondary_unit":"Sentence", "parser":"spaCy en_core_web_sm",
+            "tokenization":"Regex word tokens for lexical counts; spaCy tokenization and dependency parse for syntactic metrics.",
+            "clause_analysis":"Dependency-based operational approximation; manual validation required.",
+            "word_order":"Subject, verb and object positions inferred from dependency labels; other patterns retained as other.",
+            "relationship_metrics":"Lexical overlap and vector similarity are computational proxies, not manual semantic interpretation.",
+            "thematic_grouping":"Human-authored thematic_groups.csv; no automatic positional grouping.",
+            "validation_note":"Computed does not mean independently validated. All observations remain unvalidated pending independent checks."},
+        "thematic_groups":{"groups":engine["groups"],"status":engine["group_note"]},
+        "relationship_family_summary":family_summary,
+        "run":{"source_datasets":datasets,"computed_features":{"sentence":engine["sentence_features"],
+             "paragraph":engine["paragraph_features"],"chapter":engine["chapter_feature"],"group":engine["group_features"]},
+             "metric_observations":engine["metric_observations"],"relational_observations":relations,
+             "metric_coverage":coverage}}
+    with OUTPUT_JSON.open("w",encoding="utf-8") as f:
+        json.dump(bundle,f,indent=2,ensure_ascii=False,allow_nan=False)
 
 
-def write_markdown(datasets, observations, coverage, registry, integrity, combos):
-    basic = datasets["basic_features"]
-    paragraphs = datasets["paragraph_features"]
-    sentences = datasets["sentence_features"]
-    observed_ids = {o["metric_id"] for o in observations}
-    summary = registry_summary()
-
-    lines = [
-        "# ALLILUYA Research Report",
-        "",
-        "## Ulysses - Chapter 1",
-        "",
-        f"Generated: {datetime.now(timezone.utc).isoformat()}",
-        "",
-        "## 1. Research design",
-        "",
-        "- Selected metrics / candidate 0-cell objects: 50",
-        "- Combination sizes: 1, 2, and 3",
-        "- Candidate 1-morphisms and 2-cells: not yet established",
-        "",
-        f"Total combinations: **{combos['total_combinations']:,}**",
-        "",
-        "| Size | Combinations |",
-        "|---:|---:|",
-    ]
-    for size, count in combos["counts_by_size"].items():
-        lines.append(f"| {size} | {count:,} |")
-
-    lines += [
-        "",
-        "## 2. Dataset",
-        "",
-        f"- Chapter records: {len(basic)}",
-        f"- Paragraphs: {len(paragraphs)}",
-        f"- Sentences: {len(sentences)}",
-        f"- Metric observations: {len(observations)}",
-        "",
-        "## 3. Registry overview",
-        "",
-        f"- Definitions in master registry: {summary['total_metrics']}",
-        f"- Selected metrics: {len(registry)}",
-        f"- Selected metrics with observations: {len(observed_ids)}",
-        f"- Selected metrics without observations: {len(registry) - len(observed_ids)}",
-        "",
-        "## 4. Selected metric coverage",
-        "",
-        "| ID | Metric | Family | Registry status | Observed scales |",
-        "|---|---|---|---|---|",
-    ]
-    for mid, metric in registry.items():
-        item = coverage[mid]
-        scales = ", ".join(item["observed_scales"]) or "None"
-        lines.append(
-            f"| {mid} | {metric['name']} | {metric['family']} | "
-            f"{metric['status']} | {scales} |"
-        )
-
-    lines += ["", "## 5. Chapter statistics", ""]
-    if basic:
-        for key, value in basic[0].items():
-            lines.append(f"- {key}: {value}")
-
-    family_counts = {}
-    for metric in registry.values():
-        family_counts[metric["family"]] = family_counts.get(metric["family"], 0) + 1
-    lines += ["", "## 6. Metric families", "", "| Family | Selected metrics |", "|---|---:|"]
-    for family, count in sorted(family_counts.items()):
-        lines.append(f"| {family} | {count} |")
-
-    lines += [
-        "",
-        "## 7. Data-integrity validation",
-        "",
-        f"- Successful: {integrity['successful']}",
-        f"- Errors: {len(integrity['errors'])}",
-        f"- Warnings: {len(integrity['warnings'])}",
-    ]
-    for item in integrity["errors"]:
-        lines.append(f"- ERROR: {item}")
-    for item in integrity["warnings"]:
-        lines.append(f"- WARNING: {item}")
-
-    lines += [
-        "",
-        "## 8. Other analyses",
-        "",
-        f"- Sequential paragraph comparisons: {len(datasets['paragraph_sequential_analysis'])}",
-        f"- Repetition records: {len(datasets['repetition_analysis'])}",
-        f"- Anomaly records: {len(datasets['passage_anomalies'])}",
-        "",
-        "## 9. Methodological limitations",
-        "",
-        "- Clause counts rely on dependency-label indicators.",
-        "- Dependency measurements depend on the spaCy parser.",
-        "- Phrase extraction is approximate and may contain overlapping structures.",
-        "- Planned metrics are not presented as empirical observations.",
-        "- Registry status does not establish empirical validity.",
-        "",
-        "## 10. Categorical research status",
-        "",
-        "The selected 50 metrics define the candidate 0-cell object collection. "
-        "The next stage examines combinations of one, two, and three objects. "
-        "Combinations are candidates for structural investigation, not "
-        "automatically valid morphisms or cells.",
-        "",
-        "## 11. Reproducibility",
-        "",
-        f"- Source: {SOURCE_HTML}",
-        "- Analysis: analysis_pipeline.py",
-        "- Registry: metric_registry.py",
-        "- Reporting: reporting.py",
-        "- Research_Data.json contains all loaded CSV datasets and observations.",
-        "",
-    ]
-    OUTPUT_MD.write_text("\n".join(lines), encoding="utf-8")
+def write_markdown(datasets, engine, relations, coverage, integrity, combos, family_summary):
+    obs=engine["metric_observations"]
+    observed={o["metric_id"] for o in obs}|{r["metric_id"] for r in relations}
+    lines=["# ALLILUYA Research Report","","## Ulysses, Chapter 1","",
+        f"Generated: {datetime.now(timezone.utc).isoformat()}","",
+        "## 1. Research design","","- Selected metrics: **55 (M001-M055)**",
+        "- Combination sizes: 1, 2 and 3","- Thematic groups: human-authored only; no arbitrary paragraph windows.",
+        f"- Candidate combinations: **{combos['total_combinations']:,}**","",
+        "| Combination size | Count |","|---:|---:|"]
+    for size,count in combos["counts_by_size"].items(): lines.append(f"| {size} | {count:,} |")
+    lines += ["","## 2. Dataset","",f"- Paragraphs: {len(engine['paragraph_features'])}",
+        f"- Sentences: {len(engine['sentence_features'])}",f"- Thematic groups supplied: {len(engine['groups'])}",
+        f"- Intrinsic metric observations: {len(obs):,}",f"- Relational/cross-scale observations: {len(relations):,}",
+        f"- Metrics with at least one observation: {len(observed)} of 55","",
+        "## 3. Metric coverage","","| ID | Metric | Type | Observed scales | Observations | Validation |","|---|---|---|---|---:|---|"]
+    for mid,m in METRIC_REGISTRY.items():
+        c=coverage[mid]; n=sum(c["observation_counts_by_scale"].values())
+        lines.append(f"| {mid} | {m['name']} | {m['analysis_type']} | {', '.join(c['observed_scales']) or 'Pending'} | {n} | {c['validation_status']} |")
+    lines += ["","## 4. Eight relationship families","",
+        f"- Candidate combinations: {family_summary['candidate_combinations']:,}",
+        f"- Candidate combination-family assessments: {family_summary['family_assessment_count']:,}",
+        f"- Combinations evaluated on a shared numeric scale: {family_summary['evaluated_combinations']:,}",
+        f"- Combinations not evaluable on current data: {family_summary['not_evaluable_combinations']:,}","",
+        "| Family | Assessment outcomes |","|---|---|"]
+    for fam,counts in family_summary["assessments_by_family"].items():
+        lines.append(f"| {fam} | {', '.join(f'{k}: {v:,}' for k,v in counts.items())} |")
+    lines += ["","## 5. Thematic groups","",engine["group_note"],
+        "Thematic groups can overlap and differ in size. Paragraph membership is defined by the researcher, not by fixed windows.",
+        "Required file: results/thematic_groups.csv with columns group_id, theme, paragraph_ids, rationale.","",
+        "## 6. Data integrity","",f"- Successful: {integrity['successful']}",
+        f"- Errors: {len(integrity['errors'])}",f"- Warnings: {len(integrity['warnings'])}"]
+    lines += [f"- ERROR: {x}" for x in integrity["errors"]]
+    lines += [f"- WARNING: {x}" for x in integrity["warnings"]]
+    lines += ["","## 7. Methodological safeguards","",
+        "- All 55 definitions are selected; group-dependent metrics are implemented but have no observations until thematic groups are supplied.",
+        "- Implementation status is separate from independent validation status.",
+        "- Clause, word-order, phrase and dependency measures are operational parser-derived approximations and require manual validation.",
+        "- Relationship-family screening is exploratory. Correlation, mutual information, in-sample fit, similarity or divergence does not establish a morphism.",
+        "- Predictive-family scores are in-sample diagnostics, not out-of-sample predictive evidence.",
+        "- M047-M055 produce computational lexical-alignment records; semantic relation labels require human interpretation.",
+        "- All 1-, 2- and 3-object combinations are candidates, not established categorical cells.","",
+        "## 8. Reproducibility","","- Run main.py after analysis_pipeline.py exports its CSV files.",
+        "- Files: metric_registry.py, metric_engine.py, relationship_analysis.py, reporting.py.",
+        "- Full data and observations: results/Research_Data.json.",
+        "- Family assessments: results/relationship_family_assessments.jsonl.",
+        "- Relational records: results/metric_relationships.jsonl.",""]
+    OUTPUT_MD.write_text("\n".join(lines),encoding="utf-8")
 
 
-def write_html(datasets, observations, coverage, registry, integrity, combos):
-    paragraphs = datasets["paragraph_features"]
-    basic = datasets["basic_features"]
-    observed_ids = {o["metric_id"] for o in observations}
-
-    def esc(value):
-        return html.escape(str(value if value is not None else ""))
-
-    metric_rows = []
-    for mid, metric in registry.items():
-        scales = ", ".join(coverage[mid]["observed_scales"]) or "None"
-        metric_rows.append(
-            f"<tr><td>{esc(mid)}</td><td>{esc(metric['name'])}</td>"
-            f"<td>{esc(metric['family'])}</td><td>{esc(metric['status'])}</td>"
-            f"<td>{esc(scales)}</td></tr>"
-        )
-
-    paragraph_rows = []
-    for row in paragraphs:
-        paragraph_rows.append(
-            "<tr>"
-            f"<td>{esc(row.get('paragraph_id'))}</td>"
-            f"<td>{esc(row.get('word_count'))}</td>"
-            f"<td>{esc(row.get('type_token_ratio'))}</td>"
-            f"<td>{esc(row.get('entropy'))}</td>"
-            f"<td>{esc(row.get('subordinate_count'))}</td>"
-            f"<td>{esc(row.get('average_dependency_distance'))}</td>"
-            "</tr>"
-        )
-
-    chapter_rows = []
-    if basic:
-        for key, value in basic[0].items():
-            chapter_rows.append(f"<tr><th>{esc(key)}</th><td>{esc(value)}</td></tr>")
-
-    errors = "".join(f"<li>{esc(x)}</li>" for x in integrity["errors"]) or "<li>None</li>"
-    warnings = "".join(f"<li>{esc(x)}</li>" for x in integrity["warnings"]) or "<li>None</li>"
-
-    chart_data = [
-        {"paragraph": row.get("paragraph_id"), "words": row.get("word_count") or 0}
-        for row in paragraphs
-    ]
-    chart_json = json.dumps(chart_data, ensure_ascii=False).replace("</", "<\\/")
-
-    page = f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ALLILUYA Research Report</title>
-<style>
-body{{font-family:Arial,sans-serif;background:#f3f5f8;color:#20242a;line-height:1.5;margin:0;padding:24px}}
-main{{max-width:1200px;margin:auto}}
-.card{{background:white;padding:20px;margin:18px 0;border-radius:9px;overflow-x:auto}}
-table{{border-collapse:collapse;width:100%;font-size:14px}}
-th,td{{padding:8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}}
-th{{background:#f0f2f5}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}}
-.stat{{background:#eef1f6;padding:14px;border-radius:8px}}
-.stat strong{{display:block;font-size:24px}}
-.note{{color:#626b76;font-size:14px}}
-svg{{width:100%;height:260px}}
-.bar{{fill:#536dfe}}
-</style>
-</head>
-<body><main>
-<h1>ALLILUYA Research Report</h1>
-<p>Ulysses - Chapter 1</p>
-<p class="note">Generated {datetime.now(timezone.utc).isoformat()}</p>
-
-<section class="card">
-<h2>Research baseline</h2>
-<div class="grid">
-<div class="stat"><strong>50</strong>Selected metrics / candidate objects</div>
-<div class="stat"><strong>{len(observed_ids)}</strong>Metrics with observations</div>
-<div class="stat"><strong>{len(paragraphs)}</strong>Paragraphs</div>
-<div class="stat"><strong>{len(datasets['sentence_features'])}</strong>Sentences</div>
-<div class="stat"><strong>{combos['total_combinations']:,}</strong>Combinations, sizes 1-3</div>
-</div>
-</section>
-
-<section class="card"><h2>Combination counts</h2>
-<table><tr><th>Size</th><th>Count</th></tr>
-<tr><td>1</td><td>{combos['counts_by_size']['1']:,}</td></tr>
-<tr><td>2</td><td>{combos['counts_by_size']['2']:,}</td></tr>
-<tr><td>3</td><td>{combos['counts_by_size']['3']:,}</td></tr></table>
-<p class="note">Unordered combinations without replacement. Counts do not establish semantic or categorical validity.</p>
-</section>
-
-<section class="card"><h2>Chapter statistics</h2><table>{''.join(chapter_rows)}</table></section>
-
-<section class="card"><h2>Selected 50-metric registry</h2>
-<table><tr><th>ID</th><th>Metric</th><th>Family</th><th>Registry status</th><th>Observed scales</th></tr>
-{''.join(metric_rows)}</table></section>
-
-<section class="card"><h2>Paragraph word counts</h2><svg id="chart" viewBox="0 0 900 260"></svg></section>
-
-<section class="card"><h2>Paragraph observations</h2>
-<table><tr><th>Paragraph</th><th>Words</th><th>TTR</th><th>Entropy</th><th>Subordinate indicators</th><th>Dependency distance</th></tr>
-{''.join(paragraph_rows)}</table></section>
-
-<section class="card"><h2>Other analyses</h2>
-<p>Sequential comparisons: {len(datasets['paragraph_sequential_analysis'])}</p>
-<p>Repetition records: {len(datasets['repetition_analysis'])}</p>
-<p>Anomaly records: {len(datasets['passage_anomalies'])}</p></section>
-
-<section class="card"><h2>Data-integrity validation</h2>
-<p>Successful: {integrity['successful']}</p>
-<h3>Errors</h3><ul>{errors}</ul><h3>Warnings</h3><ul>{warnings}</ul></section>
-
-<section class="card"><h2>Methodological limitations</h2>
-<ul>
-<li>Clause counts rely on dependency-label indicators.</li>
-<li>Dependency measurements depend on the spaCy parser.</li>
-<li>Phrase extraction is approximate and may contain overlapping structures.</li>
-<li>Planned metrics are not presented as empirical observations.</li>
-<li>Registry status does not establish empirical validity.</li>
-</ul></section>
-
-<section class="card"><h2>Categorical research status</h2>
-<p>The selected 50 metrics define the candidate 0-cell object collection.
-The next stage investigates combinations of one, two, and three objects.
-Morphisms and higher cells require separate structural analysis.</p></section>
-</main>
-<script>
-const data={chart_json};
-const svg=document.getElementById("chart");
-const vals=data.map(x=>Number(x.words)||0);
-const max=Math.max(...vals,1), w=800/Math.max(vals.length,1);
-vals.forEach((v,i)=>{{
- const h=v/max*210;
- const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
- r.setAttribute("x",50+i*w);r.setAttribute("y",230-h);
- r.setAttribute("width",Math.max(w-3,1));r.setAttribute("height",h);
- r.setAttribute("class","bar");svg.appendChild(r);
-}});
-</script></body></html>"""
-    OUTPUT_HTML.write_text(page, encoding="utf-8")
+def write_html(engine, coverage, combos, family_summary, integrity):
+    def esc(x): return html.escape(str(x if x is not None else ""))
+    rows=[]
+    for mid,m in METRIC_REGISTRY.items():
+        c=coverage[mid]
+        rows.append(f"<tr><td>{mid}</td><td>{esc(m['name'])}</td><td>{esc(m['analysis_type'])}</td><td>{esc(', '.join(c['observed_scales']) or 'Pending')}</td><td>{esc(c['validation_status'])}</td></tr>")
+    family_rows="".join(f"<tr><td>{esc(k)}</td><td>{esc(json.dumps(v))}</td></tr>" for k,v in family_summary['assessments_by_family'].items())
+    page=f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ALLILUYA Research Report</title><style>body{{font-family:Arial,sans-serif;background:#f3f5f8;color:#20242a;line-height:1.5;margin:0;padding:24px}}main{{max-width:1200px;margin:auto}}section{{background:white;padding:20px;margin:18px 0;border-radius:9px;overflow-x:auto}}table{{border-collapse:collapse;width:100%;font-size:14px}}th,td{{padding:8px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}}.stat{{background:#eef1f6;padding:14px;border-radius:8px}}.stat strong{{display:block;font-size:24px}}</style></head><body><main><h1>ALLILUYA Research Report</h1><p>Ulysses, Chapter 1</p><section><h2>Research baseline</h2><div class="grid"><div class="stat"><strong>55</strong>Selected metrics</div><div class="stat"><strong>{combos['total_combinations']:,}</strong>Combinations, sizes 1-3</div><div class="stat"><strong>{len(engine['paragraph_features'])}</strong>Paragraphs</div><div class="stat"><strong>{len(engine['sentence_features'])}</strong>Sentences</div><div class="stat"><strong>{len(engine['groups'])}</strong>Thematic groups</div></div></section><section><h2>Metric coverage</h2><table><tr><th>ID</th><th>Metric</th><th>Type</th><th>Observed scales</th><th>Validation</th></tr>{''.join(rows)}</table></section><section><h2>Eight relationship families</h2><p>Candidate family assessments: {family_summary['family_assessment_count']:,}</p><table><tr><th>Family</th><th>Outcomes</th></tr>{family_rows}</table></section><section><h2>Data integrity</h2><p>Successful: {integrity['successful']}</p><p>Errors: {len(integrity['errors'])}; warnings: {len(integrity['warnings'])}</p></section><section><h2>Thematic segmentation</h2><p>{esc(engine['group_note'])}</p><p>Group segmentation is human-authored. No arbitrary paragraph windows are generated.</p></section></main></body></html>'''
+    OUTPUT_HTML.write_text(page,encoding="utf-8")
 
 
 def generate_reports():
-    registry_errors, registry_warnings = validate_registry()
-    if registry_errors:
-        raise RuntimeError("Registry validation failed: " + "; ".join(registry_errors))
-
-    registry = selected_registry()
-    datasets = load_datasets()
-    observations = collect_observations(datasets, registry)
-    coverage = make_coverage(observations, registry)
-    integrity = validate_data(datasets)
-    combos = combination_summary()
-
-    write_json(datasets, observations, coverage, registry, integrity, combos)
-    write_markdown(datasets, observations, coverage, registry, integrity, combos)
-    write_html(datasets, observations, coverage, registry, integrity, combos)
-
-    observed_ids = {o["metric_id"] for o in observations}
-    print("\\nALLILUYA REPORTING COMPLETED")
-    print("Selected metrics:", len(registry))
-    print("Metrics with observations:", len(observed_ids))
-    print("Metric observations:", len(observations))
-    print("Combination sizes:", COMBINATION_SIZES)
-    print("Total combinations:", combos["total_combinations"])
-    print("Data integrity errors:", len(integrity["errors"]))
-    print("Data integrity warnings:", len(integrity["warnings"]))
-    print("Registry warnings:", len(registry_warnings))
-    print("Created:", OUTPUT_HTML)
-    print("Created:", OUTPUT_MD)
-    print("Created:", OUTPUT_JSON)
+    errors,warnings=validate_registry()
+    if errors: raise RuntimeError("Metric registry validation failed: "+"; ".join(errors))
+    datasets=load_all_csvs()
+    engine=compute_all(RESULTS)
+    relations=build_relations(engine)
+    # Relational observations are also written separately for inspection.
+    with OUTPUT_RELATIONS.open("w",encoding="utf-8") as f:
+        for row in relations: f.write(json.dumps(row,ensure_ascii=False,allow_nan=False)+"\n")
+    observations=engine["metric_observations"]
+    coverage=make_coverage(observations,relations)
+    integrity=integrity_check(datasets,engine)
+    combos=combination_summary()
+    family_summary=run_relationship_analysis(METRIC_REGISTRY,observations,OUTPUT_FAMILY_ASSESSMENTS)
+    OUTPUT_FAMILY_SUMMARY.write_text(json.dumps(family_summary,indent=2,ensure_ascii=False),encoding="utf-8")
+    write_json(datasets,engine,relations,coverage,integrity,combos,family_summary)
+    write_markdown(datasets,engine,relations,coverage,integrity,combos,family_summary)
+    write_html(engine,coverage,combos,family_summary,integrity)
+    print("\nALLILUYA REPORTING COMPLETED")
+    print("Selected metrics:",len(METRIC_REGISTRY))
+    print("Intrinsic metric observations:",len(observations))
+    print("Relational/cross-scale observations:",len(relations))
+    print("Candidate combinations:",combos["total_combinations"])
+    print("Family assessments:",family_summary["family_assessment_count"])
+    print("Thematic groups:",len(engine["groups"]))
+    print("Data integrity errors:",len(integrity["errors"]))
+    print("Data integrity warnings:",len(integrity["warnings"]))
 
 
 if __name__ == "__main__":
