@@ -526,6 +526,8 @@ VALID_METRIC_TYPES = {
 
 
 # ============================================================
+
+# ============================================================
 # REGISTRY VALIDATION
 # ============================================================
 
@@ -552,20 +554,17 @@ def validate_registry():
 
     for metric_id, metric in METRIC_REGISTRY.items():
 
-        # ----------------------------------------------------
         # 1. Required fields
-        # ----------------------------------------------------
-
         for field in required_fields:
             if field not in metric:
                 errors.append(
                     f"{metric_id}: missing field '{field}'"
                 )
 
-        # ----------------------------------------------------
-        # 2. Duplicate names
-        # ----------------------------------------------------
+        if any(field not in metric for field in required_fields):
+            continue
 
+        # 2. Duplicate names
         name = metric.get("name")
 
         if name in names:
@@ -575,23 +574,187 @@ def validate_registry():
 
         names.add(name)
 
-        # ----------------------------------------------------
         # 3. Implementation status
-        # ----------------------------------------------------
-
-        if metric.get("status") not in IMPLEMENTATION_STATUSES:
+        if metric["status"] not in IMPLEMENTATION_STATUSES:
             errors.append(
-                f"{metric_id}: invalid status"
+                f"{metric_id}: invalid status '{metric['status']}'"
             )
 
-        # ----------------------------------------------------
         # 4. Metric type
-        # ----------------------------------------------------
-
-        if metric.get("type") not in VALID_METRIC_TYPES:
+        if metric["type"] not in VALID_METRIC_TYPES:
             errors.append(
-                f"{metric_id}: invalid metric type"
+                f"{metric_id}: invalid metric type '{metric['type']}'"
             )
 
-        # ----------------------------------------------------
-      
+        # 5. Analysis type
+        if metric["analysis_type"] not in ANALYSIS_TYPES:
+            errors.append(
+                f"{metric_id}: invalid analysis type "
+                f"'{metric['analysis_type']}'"
+            )
+
+        # 6. Analytical scales
+        for scale in metric["scales"]:
+            if scale not in ANALYTICAL_SCALES:
+                errors.append(
+                    f"{metric_id}: invalid analytical scale '{scale}'"
+                )
+
+        for scale in metric["implemented_scales"]:
+            if scale not in ANALYTICAL_SCALES:
+                errors.append(
+                    f"{metric_id}: invalid implemented scale '{scale}'"
+                )
+
+            if scale not in metric["scales"]:
+                errors.append(
+                    f"{metric_id}: implemented scale '{scale}' "
+                    "is not listed in supported scales"
+                )
+
+        # 7. Dependencies
+        for dependency in metric["dependencies"]:
+            if dependency not in METRIC_REGISTRY:
+                errors.append(
+                    f"{metric_id}: unknown dependency '{dependency}'"
+                )
+
+        # 8. Relational and cross-scale requirements
+        analysis_type = metric["analysis_type"]
+        source = metric["source_scale"]
+        target = metric["target_scale"]
+
+        if analysis_type in {"relational", "cross_scale"}:
+
+            if source not in ANALYTICAL_SCALES:
+                errors.append(
+                    f"{metric_id}: invalid or missing source scale"
+                )
+
+            if target not in ANALYTICAL_SCALES:
+                errors.append(
+                    f"{metric_id}: invalid or missing target scale"
+                )
+
+            if source and source not in metric["scales"]:
+                errors.append(
+                    f"{metric_id}: source scale not listed in scales"
+                )
+
+            if target and target not in metric["scales"]:
+                errors.append(
+                    f"{metric_id}: target scale not listed in scales"
+                )
+
+            if analysis_type == "relational" and source != target:
+                errors.append(
+                    f"{metric_id}: relational metric must use "
+                    "the same source and target scale"
+                )
+
+            if analysis_type == "cross_scale" and source == target:
+                errors.append(
+                    f"{metric_id}: cross-scale metric must connect "
+                    "different scales"
+                )
+
+        elif source is not None or target is not None:
+            warnings.append(
+                f"{metric_id}: intrinsic metric has source/target scales"
+            )
+
+        # 9. Implementation consistency
+        if (
+            metric["status"] == "implemented"
+            and not metric["implemented_scales"]
+        ):
+            warnings.append(
+                f"{metric_id}: marked implemented but has no "
+                "implemented scales"
+            )
+
+        if (
+            metric["status"] == "planned"
+            and metric["implemented_scales"]
+        ):
+            warnings.append(
+                f"{metric_id}: planned metric already lists "
+                "implemented scales"
+            )
+
+    return errors, warnings
+
+
+# ============================================================
+# REGISTRY SUMMARY
+# ============================================================
+
+def registry_summary():
+
+    summary = {
+        "total_metrics": len(METRIC_REGISTRY),
+        "by_status": {},
+        "by_analysis_type": {},
+        "by_family": {}
+    }
+
+    for metric in METRIC_REGISTRY.values():
+
+        status = metric["status"]
+        analysis_type = metric["analysis_type"]
+        family = metric["family"]
+
+        summary["by_status"][status] = (
+            summary["by_status"].get(status, 0) + 1
+        )
+
+        summary["by_analysis_type"][analysis_type] = (
+            summary["by_analysis_type"].get(analysis_type, 0) + 1
+        )
+
+        summary["by_family"][family] = (
+            summary["by_family"].get(family, 0) + 1
+        )
+
+    return summary
+
+
+# ============================================================
+# VALIDATION ENTRY POINT
+# ============================================================
+
+if __name__ == "__main__":
+
+    errors, warnings = validate_registry()
+
+    print("\nALLILUYA MASTER METRIC REGISTRY")
+    print("================================")
+
+    summary = registry_summary()
+
+    print("Total metrics:", summary["total_metrics"])
+
+    print("\nImplementation status:")
+    for status, count in sorted(summary["by_status"].items()):
+        print(f"  {status}: {count}")
+
+    print("\nAnalysis types:")
+    for analysis_type, count in sorted(
+        summary["by_analysis_type"].items()
+    ):
+        print(f"  {analysis_type}: {count}")
+
+    print("\nValidation:")
+    print("  Errors:", len(errors))
+    print("  Warnings:", len(warnings))
+
+    for warning in warnings:
+        print("  WARNING:", warning)
+
+    for error in errors:
+        print("  ERROR:", error)
+
+    if errors:
+        raise SystemExit(1)
+
+    print("\nRegistry validation successful.")
