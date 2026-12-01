@@ -1,14 +1,22 @@
+
+# ============================================================
+# ALLILUYA
+# MASTER METRIC REGISTRY
+# ============================================================
+
 METRIC_REGISTRY = {
 
-    # ==========================================
+    # ========================================================
     # 1. LEXICAL METRICS
-    # ==========================================
+    # ========================================================
 
     "M001": {
         "name": "character_count",
         "family": "lexical",
         "level": "orthographic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of characters in the textual unit."
@@ -19,6 +27,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of word tokens in the textual unit."
@@ -29,6 +39,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of distinct word types."
@@ -39,6 +51,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "derived",
         "dependencies": ["M002", "M003"],
@@ -49,18 +63,22 @@ METRIC_REGISTRY = {
         "name": "mtld",
         "family": "lexical_diversity",
         "level": "lexical",
-        "scales": ["paragraph", "group", "chapter"],
-        "status": "implemented",
+        "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["paragraph", "chapter"],
+        "analysis_type": "intrinsic",
+        "status": "needs_validation",
         "type": "derived",
-        "description": "Measure of textual lexical diversity."
+        "description": "Measure of textual lexical diversity using the MTLD method."
     },
 
     "M006": {
         "name": "hdd",
         "family": "lexical_diversity",
         "level": "lexical",
-        "scales": ["paragraph", "group", "chapter"],
-        "status": "implemented",
+        "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["paragraph", "chapter"],
+        "analysis_type": "intrinsic",
+        "status": "needs_validation",
         "type": "derived",
         "description": "Hypergeometric measure of lexical diversity."
     },
@@ -70,6 +88,8 @@ METRIC_REGISTRY = {
         "family": "information_theory",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "derived",
         "description": "Shannon entropy of the word frequency distribution."
@@ -80,6 +100,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "orthographic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "derived",
         "description": "Mean character length of word tokens."
@@ -90,6 +112,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "dependencies": ["M002", "M003"],
@@ -101,6 +125,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "dependencies": ["M009", "M002"],
@@ -112,6 +138,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Content-word tokens divided by all word tokens."
@@ -122,6 +150,8 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Function-word tokens divided by all word tokens."
@@ -132,20 +162,25 @@ METRIC_REGISTRY = {
         "family": "lexical",
         "level": "lexical",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Pronoun tokens divided by all word tokens."
     },
 
-    # ==========================================
+
+    # ========================================================
     # 2. SENTENCE AND PARAGRAPH STRUCTURE
-    # ==========================================
+    # ========================================================
 
     "M014": {
         "name": "sentence_count",
         "family": "structural",
         "level": "syntactic",
         "scales": ["paragraph", "group", "chapter"],
+        "implemented_scales": ["paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of sentences in the textual unit."
@@ -156,6 +191,8 @@ METRIC_REGISTRY = {
         "family": "structural",
         "level": "syntactic",
         "scales": ["paragraph", "group", "chapter"],
+        "implemented_scales": ["paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "derived",
         "description": "Mean number of word tokens per sentence."
@@ -166,21 +203,26 @@ METRIC_REGISTRY = {
         "family": "structural",
         "level": "syntactic",
         "scales": ["paragraph", "group", "chapter"],
+        "implemented_scales": ["paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "derived",
         "description": "Standard deviation of sentence lengths."
     },
 
-    # ==========================================
+
+    # ========================================================
     # 3. CLAUSE STRUCTURE
-    # ==========================================
+    # ========================================================
 
     "M017": {
         "name": "subordinate_count",
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
-        "status": "implemented",
+        "implemented_scales": ["sentence", "paragraph"],
+        "analysis_type": "intrinsic",
+        "status": "needs_validation",
         "type": "primitive",
         "description": "Count of subordinate-clause dependency indicators."
     },
@@ -190,6 +232,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Estimated total number of clauses."
@@ -200,6 +244,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Number of independent clauses."
@@ -210,6 +256,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Number of dependent clauses."
@@ -220,6 +268,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Number of relative clauses."
@@ -230,6 +280,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Number of adverbial clauses."
@@ -240,6 +292,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Number of complement clauses."
@@ -250,6 +304,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Number of coordinated clauses."
@@ -260,6 +316,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Mean number of word tokens per identified clause."
@@ -270,6 +328,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Variation in the lengths of identified clauses."
@@ -280,6 +340,8 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Mean number of clauses per sentence."
@@ -290,20 +352,25 @@ METRIC_REGISTRY = {
         "family": "clause_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Maximum depth of nested clause structures."
     },
 
-    # ==========================================
+
+    # ========================================================
     # 4. WORD ORDER AND SYNTACTIC CONSTRUCTIONS
-    # ==========================================
+    # ========================================================
 
     "M029": {
         "name": "svo_frequency",
         "family": "word_order",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Frequency of subject-verb-object constituent order."
@@ -314,6 +381,8 @@ METRIC_REGISTRY = {
         "family": "word_order",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Frequency of subject-object-verb constituent order."
@@ -324,6 +393,8 @@ METRIC_REGISTRY = {
         "family": "word_order",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Frequency of verb-subject-object constituent order."
@@ -334,6 +405,8 @@ METRIC_REGISTRY = {
         "family": "word_order",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Frequency of other identifiable constituent orders."
@@ -344,6 +417,8 @@ METRIC_REGISTRY = {
         "family": "word_order",
         "level": "syntactic",
         "scales": ["paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Variation in constituent ordering across sentences."
@@ -354,6 +429,8 @@ METRIC_REGISTRY = {
         "family": "syntactic_relations",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "primitive",
         "description": "Frequency distribution of syntactic dependency relations."
@@ -364,21 +441,26 @@ METRIC_REGISTRY = {
         "family": "syntactic_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Diversity of identified syntactic constructions."
     },
 
-    # ==========================================
+
+    # ========================================================
     # 5. DEPENDENCY AND PHRASE COMPLEXITY
-    # ==========================================
+    # ========================================================
 
     "M036": {
         "name": "average_dependency_distance",
         "family": "dependency_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
-        "status": "implemented",
+        "implemented_scales": ["sentence", "paragraph"],
+        "analysis_type": "intrinsic",
+        "status": "needs_validation",
         "type": "derived",
         "description": "Mean linear distance between dependency heads and dependents."
     },
@@ -388,6 +470,8 @@ METRIC_REGISTRY = {
         "family": "dependency_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Mean depth of dependency trees."
@@ -398,7 +482,9 @@ METRIC_REGISTRY = {
         "family": "dependency_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
-        "status": "planned",
+        "implemented_scales": ["sentence"],
+        "analysis_type": "intrinsic",
+        "status": "needs_validation",
         "type": "derived",
         "description": "Maximum depth of dependency trees."
     },
@@ -408,6 +494,8 @@ METRIC_REGISTRY = {
         "family": "dependency_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Distribution of dependency distances."
@@ -418,6 +506,8 @@ METRIC_REGISTRY = {
         "family": "phrase_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Structural complexity of noun, verb, adjective and prepositional phrases."
@@ -428,6 +518,8 @@ METRIC_REGISTRY = {
         "family": "phrase_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Depth and frequency of nested phrase structures."
@@ -438,20 +530,25 @@ METRIC_REGISTRY = {
         "family": "syntactic_structure",
         "level": "syntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": [],
+        "analysis_type": "intrinsic",
         "status": "planned",
         "type": "derived",
         "description": "Frequency of coordination between words, phrases and clauses."
     },
 
-    # ==========================================
+
+    # ========================================================
     # 6. PARTS OF SPEECH
-    # ==========================================
+    # ========================================================
 
     "M043": {
         "name": "noun_count",
         "family": "part_of_speech",
         "level": "morphosyntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of noun tokens."
@@ -462,6 +559,8 @@ METRIC_REGISTRY = {
         "family": "part_of_speech",
         "level": "morphosyntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of verb tokens."
@@ -472,6 +571,8 @@ METRIC_REGISTRY = {
         "family": "part_of_speech",
         "level": "morphosyntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of adjective tokens."
@@ -482,155 +583,22 @@ METRIC_REGISTRY = {
         "family": "part_of_speech",
         "level": "morphosyntactic",
         "scales": ["sentence", "paragraph", "group", "chapter"],
+        "implemented_scales": ["sentence", "paragraph", "chapter"],
+        "analysis_type": "intrinsic",
         "status": "implemented",
         "type": "primitive",
         "description": "Number of adverb tokens."
-    }
-}
+    },
 
 
-# ==========================================
-# REGISTRY VALIDATION
-# ==========================================
+    # ========================================================
+    # 7. RELATIONAL METRICS
+    # ========================================================
 
-def validate_registry():
-
-    errors = []
-    warnings = []
-
-    required_fields = [
-        "name",
-        "family",
-        "level",
-        "scales",
-        "status",
-        "type",
-        "description"
-    ]
-
-    valid_scales = {
-        "sentence",
-        "paragraph",
-        "group",
-        "chapter"
-    }
-
-    valid_statuses = {
-        "implemented",
-        "planned",
-        "needs_validation"
-    }
-
-    valid_types = {
-        "primitive",
-        "derived",
-        "discovered"
-    }
-
-    names = set()
-
-    # Check individual metrics
-    for metric_id, metric in METRIC_REGISTRY.items():
-
-        for field in required_fields:
-            if field not in metric:
-                errors.append(
-                    f"{metric_id}: missing field '{field}'"
-                )
-
-        if "name" in metric:
-            name = metric["name"]
-
-            if name in names:
-                errors.append(
-                    f"{metric_id}: duplicate metric name '{name}'"
-                )
-
-            names.add(name)
-
-        if metric.get("status") not in valid_statuses:
-            errors.append(
-                f"{metric_id}: invalid status"
-            )
-
-        if metric.get("type") not in valid_types:
-            errors.append(
-                f"{metric_id}: invalid metric type"
-            )
-
-        for scale in metric.get("scales", []):
-            if scale not in valid_scales:
-                errors.append(
-                    f"{metric_id}: invalid scale '{scale}'"
-                )
-
-        # Check metric dependencies
-        for dependency in metric.get("dependencies", []):
-            if dependency not in METRIC_REGISTRY:
-                errors.append(
-                    f"{metric_id}: unknown dependency '{dependency}'"
-                )
-
-        # Flag metrics needing methodological review
-        if metric.get("status") == "planned":
-            warnings.append(
-                f"{metric_id}: implementation still planned"
-            )
-
-    # Report results
-    print("METRIC REGISTRY VALIDATION")
-    print("--------------------------")
-    print("Total metrics:", len(METRIC_REGISTRY))
-    print("Errors:", len(errors))
-    print("Warnings:", len(warnings))
-
-    for error in errors:
-        print("ERROR:", error)
-
-    for warning in warnings:
-        print("WARNING:", warning)
-
-    return {
-        "valid": len(errors) == 0,
-        "errors": errors,
-        "warnings": warnings
-    }
-
-
-if __name__ == "__main__":
-    validate_registry()
-
-# ============================================================
-# SCALE DEFINITIONS
-# ============================================================
-
-ANALYTICAL_SCALES = {
-    "sentence": "Individual sentence",
-    "paragraph": "Individual paragraph",
-    "group": "Group of paragraphs",
-    "chapter": "Entire chapter",
-}
-
-
-# ============================================================
-# IMPLEMENTATION STATUS DEFINITIONS
-# ============================================================
-
-IMPLEMENTATION_STATUSES = {
-    "implemented": "Currently calculated by the existing pipeline.",
-    "partial": "Some components exist, but implementation is incomplete.",
-    "needs_validation": "Calculated, but methodology or reliability needs testing.",
-    "planned": "Not yet implemented.",
-}
-
-
-# ============================================================
-# ANALYSIS TYPES
-# ============================================================
-
-ANALYSIS_TYPES = {
-    "intrinsic": "Measures properties of an individual unit.",
-    "relational": "Measures relationships between two or more units.",
-    "cross_scale": "Measures relationships between different analytical scales.",
-}
-
+    "M047": {
+        "name": "sentence_to_sentence_relationship",
+        "family": "relational",
+        "level": "syntactic_semantic",
+        "scales": ["sentence"],
+        "implemented_scales": [],
+        "
