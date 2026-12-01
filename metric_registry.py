@@ -1,4 +1,4 @@
-
+w
 METRIC_REGISTRY = {
 
     # ==========================================
@@ -488,3 +488,115 @@ METRIC_REGISTRY = {
         "description": "Number of adverb tokens."
     }
 }
+
+
+# ==========================================
+# REGISTRY VALIDATION
+# ==========================================
+
+def validate_registry():
+
+    errors = []
+    warnings = []
+
+    required_fields = [
+        "name",
+        "family",
+        "level",
+        "scales",
+        "status",
+        "type",
+        "description"
+    ]
+
+    valid_scales = {
+        "sentence",
+        "paragraph",
+        "group",
+        "chapter"
+    }
+
+    valid_statuses = {
+        "implemented",
+        "planned",
+        "needs_validation"
+    }
+
+    valid_types = {
+        "primitive",
+        "derived",
+        "discovered"
+    }
+
+    names = set()
+
+    # Check individual metrics
+    for metric_id, metric in METRIC_REGISTRY.items():
+
+        for field in required_fields:
+            if field not in metric:
+                errors.append(
+                    f"{metric_id}: missing field '{field}'"
+                )
+
+        if "name" in metric:
+            name = metric["name"]
+
+            if name in names:
+                errors.append(
+                    f"{metric_id}: duplicate metric name '{name}'"
+                )
+
+            names.add(name)
+
+        if metric.get("status") not in valid_statuses:
+            errors.append(
+                f"{metric_id}: invalid status"
+            )
+
+        if metric.get("type") not in valid_types:
+            errors.append(
+                f"{metric_id}: invalid metric type"
+            )
+
+        for scale in metric.get("scales", []):
+            if scale not in valid_scales:
+                errors.append(
+                    f"{metric_id}: invalid scale '{scale}'"
+                )
+
+        # Check metric dependencies
+        for dependency in metric.get("dependencies", []):
+            if dependency not in METRIC_REGISTRY:
+                errors.append(
+                    f"{metric_id}: unknown dependency '{dependency}'"
+                )
+
+        # Flag metrics needing methodological review
+        if metric.get("status") == "planned":
+            warnings.append(
+                f"{metric_id}: implementation still planned"
+            )
+
+    # Report results
+    print("METRIC REGISTRY VALIDATION")
+    print("--------------------------")
+    print("Total metrics:", len(METRIC_REGISTRY))
+    print("Errors:", len(errors))
+    print("Warnings:", len(warnings))
+
+    for error in errors:
+        print("ERROR:", error)
+
+    for warning in warnings:
+        print("WARNING:", warning)
+
+    return {
+        "valid": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings
+    }
+
+
+if __name__ == "__main__":
+    validate_registry()
