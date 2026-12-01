@@ -599,3 +599,38 @@ def validate_registry():
 
 if __name__ == "__main__":
     validate_registry()
+
+# ============================================================
+# SCALE DEFINITIONS
+# ============================================================
+
+ANALYTICAL_SCALES = {
+    "sentence": "Individual sentence",
+    "paragraph": "Individual paragraph",
+    "group": "Group of paragraphs",
+    "chapter": "Entire chapter",
+}
+
+
+# ============================================================
+# IMPLEMENTATION STATUS DEFINITIONS
+# ============================================================
+
+IMPLEMENTATION_STATUSES = {
+    "implemented": "Currently calculated by the existing pipeline.",
+    "partial": "Some components exist, but implementation is incomplete.",
+    "needs_validation": "Calculated, but methodology or reliability needs testing.",
+    "planned": "Not yet implemented.",
+}
+
+
+# ============================================================
+# ANALYSIS TYPES
+# ============================================================
+
+ANALYSIS_TYPES = {
+    "intrinsic": "Measures properties of an individual unit.",
+    "relational": "Measures relationships between two or more units.",
+    "cross_scale": "Measures relationships between different analytical scales.",
+}
+
