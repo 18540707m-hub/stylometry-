@@ -601,4 +601,4 @@ METRIC_REGISTRY = {
         "level": "syntactic_semantic",
         "scales": ["sentence"],
         "implemented_scales": [],
-        "
+        
