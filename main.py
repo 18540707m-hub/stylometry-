@@ -1,3 +1,6 @@
-"""Main entry point for the Ulysses analysis pipeline."""
+"""ALLILUYA - Main analysis entry point."""
 
 import analysis_pipeline
+import reporting
+
+reporting.generate_reports()
