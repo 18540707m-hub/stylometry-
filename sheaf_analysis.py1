@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Sentence–paragraph–chapter gluing and finite-cover sheaf experiment."""
+import argparse
+import hashlib
+import json
+import os
+import re
+from collections import defaultdict
+
+TOKEN_RE = re.compile(r"[\w]+(?:['’][\w]+)*", re.UNICODE)
+
+
+def tokens(text):
+    return [x.casefold() for x in TOKEN_RE.findall(str(text or ""))]
+
+
+def stats(words):
+    return {
+        "word_count": len(words),
+        "vocabulary_size": len(set(words)),
+        "type_token_ratio": len(set(words)) / len(words) if words else 0.0,
+    }
+
+
+def as_number(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def compare_stored(words, row, names):
+    actual = stats(words)
+    checks = {}
+    for output_name, input_name in names.items():
+        observed = as_number(row.get(input_name))
+        calculated = actual[output_name]
+        checks[output_name] = {
+            "input_field": input_name,
+            "stored_value": observed,
+            "recomputed_value": calculated,
+            "matches": (
+                observed is not None
+                and abs(observed - calculated) < 1e-8
+            ),
+        }
+    return checks
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "input",
+        nargs="?",
+        default="results/Research_Data.json",
+    )
+    parser.add_argument(
+        "--output",
+        default="results/Research_Data_Higher_Coherence.json",
+    )
+    args = parser.parse_args()
+
+    with open(args.input, encoding="utf-8") as f:
+        data = json.load(f)
+
+    source = data["run"]["source_datasets"]
+    sentences = source["sentence_features"]
+    paragraphs = source["paragraph_text"]
+    paragraph_features = {
+        str(row["paragraph_id"]): row
+        for row in source["paragraph_features"]
+    }
+
+    sentences_by_paragraph = defaultdict(list)
+    for row in sentences:
+        sentences_by_paragraph[str(row["paragraph_id"])].append(row)
+
+    paragraph_tokens = {}
+    sentence_tokens = {}
+    paragraph_checks = []
+    local_section_results = []
+
+    # Each sentence is a local section over stable token IDs.
+    # Consecutive two-sentence windows form an overlapping cover.
+    for p_row in paragraphs:
+        pid = str(p_row["paragraph_id"])
+        direct_words = tokens(p_row.get("paragraph_text", ""))
+        sentence_rows = sentences_by_paragraph.get(pid, [])
+        sentence_word_lists = [
+            tokens(row.get("sentence", "")) for row in sentence_rows
+        ]
+        glued_words = [
+            word for sentence_words in sentence_word_lists
+            for word in sentence_words
+        ]
+        paragraph_tokens[pid] = direct_words
+        sentence_tokens[pid] = glued_words
+
+        p_features = paragraph_features.get(pid, {})
+        paragraph_checks.append({
+            "paragraph_id": pid,
+            "direct_paragraph_text": stats(direct_words),
+            "glued_sentence_text": stats(glued_words),
+            "token_sequences_equal": direct_words == glued_words,
+            "word_count_difference": len(glued_words) - len(direct_words),
+            "direct_vs_glued_features_match": stats(direct_words) == stats(glued_words),
+            "paragraph_feature_recheck": compare_stored(
+                direct_words,
+                p_features,
+                {
+                    "word_count": "word_count",
+                    "vocabulary_size": "unique_words",
+                    "type_token_ratio": "type_token_ratio",
+                },
+            ),
+        })
+
+        # Build sentence sections using IDs stable within the input data.
+        patches = []
+        for i in range(0, len(sentence_rows), 1):
+            window_end = min(i + 2, len(sentence_rows))
+            window = sentence_rows[i:window_end]
+            section = {}
+            for row in window:
+                sid = str(row["sentence_id"])
+                for j, word in enumerate(tokens(row.get("sentence", ""))):
+                    section[f"p{pid}:s{sid}:t{j}"] = word
+            patches.append({
+                "patch_id": f"p{pid}:window{i + 1}",
+                "sentence_ids": [str(r["sentence_id"]) for r in window],
+                "section": section,
+            })
+
+        overlap_checks = []
+        for left, right in zip(patches, patches[1:]):
+            shared = set(left["section"]) & set(right["section"])
+            conflicts = [
+                key for key in shared
+                if left["section"][key] != right["section"][key]
+            ]
+            overlap_checks.append({
+                "left_patch": left["patch_id"],
+                "right_patch": right["patch_id"],
+                "shared_token_count": len(shared),
+                "compatible": not conflicts,
+                "conflict_token_ids": conflicts[:20],
+            })
+
+        glued_section = {}
+        conflicts = []
+        for patch in patches:
+            for token_id, word in patch["section"].items():
+                if token_id in glued_section and glued_section[token_id] != word:
+                    conflicts.append(token_id)
+                glued_section[token_id] = word
+
+        expected_token_count = sum(len(x) for x in sentence_word_lists)
+        local_section_results.append({
+            "paragraph_id": pid,
+            "cover_type": "overlapping windows of up to two consecutive sentences",
+            "patches": [
+                {
+                    "patch_id": patch["patch_id"],
+                    "sentence_ids": patch["sentence_ids"],
+                    "token_count": len(patch["section"]),
+                    "token_ids": list(patch["section"].keys()),
+                    "token_values": list(patch["section"].values()),
+                }
+                for patch in patches
+            ],
+            "overlap_checks": overlap_checks,
+            "pairwise_compatible": all(x["compatible"] for x in overlap_checks),
+            "unique_gluing_conflicts": conflicts,
+            "gluing_complete": (
+                not conflicts and len(glued_section) == expected_token_count
+            ),
+            "glued_token_count": len(glued_section),
+            "expected_token_count": expected_token_count,
+        })
+
+    # Chapter routes: direct paragraph text, or sentence sections glued upward.
+    chapter_from_paragraphs = [
+        word for p in paragraphs
+        for word in paragraph_tokens[str(p["paragraph_id"])]
+    ]
+    chapter_from_sentences = [
+        word for p in paragraphs
+        for word in sentence_tokens[str(p["paragraph_id"])]
+    ]
+
+    basic = (source.get("basic_features") or [{}])[0]
+    chapter_checks = {
+        "paragraph_text_route": stats(chapter_from_paragraphs),
+        "sentence_gluing_route": stats(chapter_from_sentences),
+        "sentence_and_paragraph_token_sequences_equal": (
+            chapter_from_sentences == chapter_from_paragraphs
+        ),
+        "sentence_and_paragraph_features_match": (
+            stats(chapter_from_sentences) == stats(chapter_from_paragraphs)
+        ),
+        "chapter_feature_recheck": compare_stored(
+            chapter_from_paragraphs,
+            basic,
+            {
+                "word_count": "words",
+                "vocabulary_size": "unique_words",
+                "type_token_ratio": "type_token_ratio",
+            },
+        ),
+    }
+
+    with open(args.input, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+
+    result = {
+        "metadata": {
+            "project": data.get("metadata", {}).get("project"),
+            "research_project": data.get("metadata", {}).get("research_project"),
+            "source_file": data.get("metadata", {}).get("source_file"),
+            "input_file": os.path.basename(args.input),
+            "input_sha256": digest,
+            "method": "sentence-to-paragraph-to-chapter token gluing",
+            "tokenizer": TOKEN_RE.pattern,
+        },
+        "interpretation": (
+            "Finite-data coherence experiment for this chosen cover. "
+            "Passing checks show compatibility and gluing for these computed "
+            "sections; they are not a general proof of the sheaf condition."
+        ),
+        "summary": {
+            "paragraph_count": len(paragraphs),
+            "sentence_count": len(sentences),
+            "paragraphs_with_exact_sentence_gluing": sum(
+                x["token_sequences_equal"] for x in paragraph_checks
+            ),
+            "paragraphs_total": len(paragraph_checks),
+            "overlapping_cover_paragraphs_gluing": sum(
+                x["gluing_complete"] for x in local_section_results
+            ),
+            "overlapping_cover_paragraphs_total": len(local_section_results),
+            "chapter_routes_match": chapter_checks[
+                "sentence_and_paragraph_token_sequences_equal"
+            ],
+        },
+        "chapter_checks": chapter_checks,
+        "paragraph_checks": paragraph_checks,
+        "local_sections_and_gluing": local_section_results,
+    }
+
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    with open(args.output, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+
+    print("Wrote:", args.output)
+    print(json.dumps(result["summary"], indent=2))
+
+
+if __name__ == "__main__":
+    main()
