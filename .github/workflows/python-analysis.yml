@@ -29,6 +29,12 @@ jobs:
       - name: Run stylometry
         run: python main.py
 
+      - name: Analyze all Ulysses metrics and cells
+        run: >-
+          python full_book_analysis.py
+          --input "james-joyce_ulysses (1).html"
+          --output-dir results/full_book
+
       - name: Run sheaf analysis
         run: python sheaf_analysis.py
 
