@@ -167,9 +167,13 @@ def observations_for_features(by_scale: dict[str, list[dict[str, Any]]]) -> list
                 value = metric_value(mid, row, children)
                 if value is None:
                     continue
-                entity_id = {"sentence": row["sentence_id"], "paragraph": row["paragraph_id"],
-                             "chapter": row["chapter_id"], "group": row["group_id"],
-                             "book": "BOOK"}[scale]
+                entity_field = {
+                    "sentence": "sentence_id",
+                    "paragraph": "paragraph_id",
+                    "chapter": "chapter_id",
+                    "group": "group_id",
+                }.get(scale)
+                entity_id = row[entity_field] if entity_field else "BOOK"
                 observations.append({"metric_id": mid, "metric_name": key, "scale": scale,
                                      "entity_id": entity_id, "chapter_id": row.get("chapter_id"),
                                      "value": value, "independently_validated": False,
