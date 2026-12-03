@@ -70,6 +70,12 @@ jobs:
           name: stylometry-research-data
           path: dist/ALLILUYA_Complete_Research_Data.json
 
+
+
+
+
+
+
       - name: Save full-book analysis part 1
         uses: actions/upload-artifact@v4
         with:
@@ -83,3 +89,4 @@ jobs:
           name: full-book-analysis-part-2
           path: dist/full_book_parts/Full_Book_Analysis_Part2.json
           if-no-files-found: error
+
