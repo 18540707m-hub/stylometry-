@@ -1,11 +1,14 @@
-"""ALLILUYA full research run.
+      - name: Run sheaf analysis
+        run: python sheaf_analysis.py
 
-analysis_pipeline.py is retained as the existing source-data extraction stage.
-reporting.py then computes the 55-metric layer and relationship analyses.
-"""
+      - name: Build first 2-cell
+        run: python scripts_first_2_cell
 
-import analysis_pipeline
-import reporting
+      - name: Consolidate research outputs
+        run: python scripts/consolidate_outputs.py
 
-if __name__ == "__main__":
-    reporting.generate_reports()
+      - name: Save consolidated result
+        uses: actions/upload-artifact@v4
+        with:
+          name: stylometry-research-data
+          path: dist/ALLILUYA_Complete_Research_Data.json
