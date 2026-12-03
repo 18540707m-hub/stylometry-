@@ -38,6 +38,18 @@ jobs:
       - name: Consolidate research outputs
         run: python scripts/consolidate_outputs.py
 
+      - name: Build lexical distribution cells
+        run: >-
+          python scripts/lexical_distribution_cells.py
+          dist/ALLILUYA_Complete_Research_Data.json
+          --output dist/Lexical_Distribution_Cells.json
+
+      - name: Save lexical distribution cells
+        uses: actions/upload-artifact@v4
+        with:
+          name: lexical-distribution-cells
+          path: dist/Lexical_Distribution_Cells.json
+
       - name: Save consolidated result
         uses: actions/upload-artifact@v4
         with:
