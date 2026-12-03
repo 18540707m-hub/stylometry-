@@ -33,7 +33,21 @@ jobs:
         run: >-
           python full_book_analysis.py
           --input "james-joyce_ulysses (1).html"
-          --output-dir results/full_book
+          --output-dir tmp/full_book
+
+      - name: Run extended literary analysis
+        run: >-
+          python extended_literary_analysis.py
+          tmp/full_book/Full_Book_Research_Data.json
+          --output tmp/full_book/Extended_Literary_Analysis.json
+
+      - name: Package full-book JSON into two size-limited files
+        run: >-
+          python package_full_book_json.py
+          --analysis tmp/full_book/Full_Book_Research_Data.json
+          --extended tmp/full_book/Extended_Literary_Analysis.json
+          --output-dir dist/full_book_parts
+          --max-mib 450
 
       - name: Run sheaf analysis
         run: python sheaf_analysis.py
@@ -55,3 +69,17 @@ jobs:
         with:
           name: stylometry-research-data
           path: dist/ALLILUYA_Complete_Research_Data.json
+
+      - name: Save full-book analysis part 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-book-analysis-part-1
+          path: dist/full_book_parts/Full_Book_Analysis_Part1.json
+          if-no-files-found: error
+
+      - name: Save full-book analysis part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-book-analysis-part-2
+          path: dist/full_book_parts/Full_Book_Analysis_Part2.json
+          if-no-files-found: error
