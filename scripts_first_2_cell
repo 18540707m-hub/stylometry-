@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Build a categorical record for the M004 type-token-ratio 2-cell.
+
+Inputs are the category analysis JSON and the higher-coherence JSON.
+The script preserves both inputs and writes a compact categorical sidecar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as source:
+        value = json.load(source)
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return value
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def close_enough(left: Any, right: Any) -> bool:
+    try:
+        return math.isclose(
+            float(left),
+            float(right),
+            rel_tol=1e-12,
+            abs_tol=1e-12,
+        )
+    except (TypeError, ValueError):
+        return False
+
+
+def compare_profiles(
+    direct: dict[str, Any],
+    assembled: dict[str, Any],
+) -> dict[str, Any]:
+    direct_word_count = direct.get("word_count")
+    assembled_word_count = assembled.get("word_count")
+
+    direct_vocabulary = direct.get("vocabulary_size")
+    assembled_vocabulary = assembled.get("vocabulary_size")
+
+    direct_ttr = direct.get("type_token_ratio")
+    assembled_ttr = assembled.get("type_token_ratio")
+
+    word_count_agrees = direct_word_count == assembled_word_count
+    vocabulary_agrees = direct_vocabulary == assembled_vocabulary
+    ttr_agrees = close_enough(direct_ttr, assembled_ttr)
+
+    return {
+        "direct": {
+            "M002_word_count": direct_word_count,
+            "M003_unique_words": direct_vocabulary,
+            "M004_type_token_ratio": direct_ttr,
+        },
+        "assembled": {
+            "M002_word_count": assembled_word_count,
+            "M003_unique_words": assembled_vocabulary,
+            "M004_type_token_ratio": assembled_ttr,
+        },
+        "agreement": {
+            "M002": word_count_agrees,
+            "M003": vocabulary_agrees,
+            "M004": ttr_agrees,
+            "all": word_count_agrees and vocabulary_agrees and ttr_agrees,
+        },
+    }
+
+
+def build_record(
+    research_data: dict[str, Any],
+    coherence_data: dict[str, Any],
+    research_path: Path,
+) -> dict[str, Any]:
+    metrics = (
+        research_data.get("registry", {})
+        .get("selected_metrics", {})
+    )
+
+    expected_metrics = {
+        "M002": "word_count",
+        "M003": "unique_words",
+        "M004": "type_token_ratio",
+    }
+    for metric_id, expected_name in expected_metrics.items():
+        actual = metrics.get(metric_id, {}).get("name")
+        if actual != expected_name:
+            raise ValueError(
+                f"{metric_id} should be {expected_name}, found {actual!r}"
+            )
+
+    paragraph_results = coherence_data.get("paragraph_results")
+    if not isinstance(paragraph_results, list) or not paragraph_results:
+        raise ValueError("No paragraph_results found in the coherence JSON")
+
+    paragraph_components = []
+    for paragraph in paragraph_results:
+        direct = paragraph.get("paragraph_direct", {})
+        assembled = paragraph.get("sentences_glued", {})
+        comparison = compare_profiles(direct, assembled)
+        paragraph_components.append({
+            "paragraph_id": paragraph.get("paragraph_id"),
+            "sentence_tokens_glue_to_paragraph":
+                paragraph.get("sentence_tokens_glue_to_paragraph"),
+            **comparison,
+        })
+
+    checks = coherence_data.get("checks", {})
+    chapter_direct = checks.get("chapter_direct", {})
+    chapter_from_paragraphs = checks.get("chapter_from_paragraphs", {})
+    chapter_from_sentences = checks.get("chapter_from_sentences", {})
+
+    chapter_paragraph_comparison = compare_profiles(
+        chapter_direct,
+        chapter_from_paragraphs,
+    )
+    chapter_sentence_comparison = compare_profiles(
+        chapter_direct,
+        chapter_from_sentences,
+    )
+
+    paragraph_agreement = all(
+        component["agreement"]["all"]
+        and component["sentence_tokens_glue_to_paragraph"] is True
+        for component in paragraph_components
+    )
+
+    chapter_agreement = (
+        chapter_paragraph_comparison["agreement"]["all"]
+        and chapter_sentence_comparison["agreement"]["all"]
+    )
+
+    research_hash = sha256(research_path)
+    expected_hash = coherence_data.get("source_sha256")
+    source_hash_matches = (
+        expected_hash is not None and research_hash == expected_hash
+    )
+
+    return {
+        "schema_version": 1,
+        "analysis": (
+            "First categorical 2-cell candidate from exact derivation "
+            "and sentence-paragraph-chapter coherence."
+        ),
+        "source_artifacts": {
+            "research_data_file": str(research_path),
+            "research_data_sha256": research_hash,
+            "coherence_source_sha256": expected_hash,
+            "source_hash_matches": source_hash_matches,
+        },
+        "category": {
+            "objects": [
+                {
+                    "id": "X_paragraph_tokens",
+                    "description": "The ordered token sequence of a paragraph.",
+                },
+                {
+                    "id": "M002",
+                    "name": "word_count",
+                    "description": "Number of tokens in the text span.",
+                },
+                {
+                    "id": "M003",
+                    "name": "unique_words",
+                    "description": "Number of distinct token types in the span.",
+                },
+                {
+                    "id": "M004",
+                    "name": "type_token_ratio",
+                    "description": "M003 divided by M002.",
+                },
+            ],
+            "morphisms": [
+                {
+                    "id": "f_direct",
+                    "source": "X_paragraph_tokens",
+                    "target": "M004",
+                    "route": [
+                        "Compute M002 and M003 directly on paragraph tokens.",
+                        "Compute M004 = M003 / M002.",
+                    ],
+                },
+                {
+                    "id": "g_sentence_glue",
+                    "source": "X_paragraph_tokens",
+                    "target": "M004",
+                    "route": [
+                        "Partition paragraph tokens into sentence spans.",
+                        "Sum sentence M002 values.",
+                        "Union sentence vocabularies to obtain M003.",
+                        "Compute M004 = M003 / M002.",
+                    ],
+                },
+            ],
+            "two_cells": [
+                {
+                    "id": "alpha_M004_sentence_paragraph",
+                    "source": "X_paragraph_tokens",
+                    "target": "M004",
+                    "parallel_morphisms": ["f_direct", "g_sentence_glue"],
+                    "meaning": (
+                        "Witness that direct paragraph computation and "
+                        "sentence-wise assembly give the same M004 value."
+                    ),
+                    "holds_for_all_paragraphs": paragraph_agreement,
+                    "paragraph_count": len(paragraph_components),
+                    "components": paragraph_components,
+                },
+                {
+                    "id": "alpha_M004_chapter",
+                    "source": "X_chapter_tokens",
+                    "target": "M004",
+                    "parallel_morphisms": [
+                        "f_chapter_direct",
+                        "g_from_paragraphs",
+                        "h_from_sentences",
+                    ],
+                    "meaning": (
+                        "Witness that direct chapter computation agrees with "
+                        "assembly from paragraphs and from sentences."
+                    ),
+                    "holds": chapter_agreement,
+                    "direct_vs_paragraphs": chapter_paragraph_comparison,
+                    "direct_vs_sentences": chapter_sentence_comparison,
+                },
+            ],
+        },
+        "validation": {
+            "paragraph_two_cell_holds": paragraph_agreement,
+            "chapter_two_cell_holds": chapter_agreement,
+            "source_hash_matches_coherence_input": source_hash_matches,
+            "interpretation": (
+                "Agreement is recorded from the supplied coherence results. "
+                "A matching source hash confirms both artifacts refer to "
+                "the same exact Research_Data file."
+            ),
+        },
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--research-data",
+        type=Path,
+        default=Path("results/Research_Data.json"),
+    )
+    parser.add_argument(
+        "--coherence-data",
+        type=Path,
+        default=Path("results/Research_Data_Higher_Coherence.json"),
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("results/Categorical_Morphisms.json"),
+    )
+    args = parser.parse_args()
+
+    research_data = read_json(args.research_data)
+    coherence_data = read_json(args.coherence_data)
+
+    record = build_record(
+        research_data=research_data,
+        coherence_data=coherence_data,
+        research_path=args.research_data,
+    )
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with args.output.open("w", encoding="utf-8") as destination:
+        json.dump(record, destination, ensure_ascii=False, indent=2)
+        destination.write("\n")
+
+    print(f"Wrote {args.output}")
+    print(
+        "Paragraph 2-cell holds:",
+        record["validation"]["paragraph_two_cell_holds"],
+    )
+    print(
+        "Chapter 2-cell holds:",
+        record["validation"]["chapter_two_cell_holds"],
+    )
+    print(
+        "Source hash matches:",
+        record["validation"]["source_hash_matches_coherence_input"],
+    )
+
+
+if __name__ == "__main__":
+    main()
