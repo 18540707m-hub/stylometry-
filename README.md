@@ -4,7 +4,7 @@ The existing Joyce research pipeline remains available through the repository's 
 
 ## Analyze Diary notes offline
 
-Diary stores its database encrypted inside Android's private app storage, so the stylometry pipeline cannot read that database directly. Use Diary's **Select all & export text for analysis** button to create one `diary-text-export.ndjson` file with all searchable note text.
+Diary stores its database encrypted inside Android's private app storage, so the stylometry pipeline cannot read that database directly. Use Diary's **Select all text notes & export** button to create one `diary-text-export.ndjson` file with the text of all searchable notes.
 
 The export is plaintext. Choose a folder on the phone itself, such as **Downloads**. Do not choose Google Drive or another cloud provider, and do not commit or upload the export. The local analysis below uses Python's standard library only; it makes no network calls and is not part of GitHub Actions.
 
