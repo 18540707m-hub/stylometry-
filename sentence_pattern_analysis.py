@@ -8,10 +8,13 @@ coarse syntactic signatures, then ranks interpretable combinations.
 """
 from __future__ import annotations
 
+import argparse
 from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 from itertools import combinations
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 import spacy
@@ -331,6 +334,59 @@ def analyze_sentence_pairs(sentence_rows: list[dict[str, Any]], docs: list[Any] 
             "Repeated frames can be grammatical or conversational templates and do not by themselves establish deliberate motif or common authorship."
         ],
     }
+
+
+
+def _load_sentence_rows(path: Path) -> list[dict[str, Any]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, list):
+        rows = data
+    elif isinstance(data, dict) and isinstance(data.get("computed_features"), dict):
+        rows = data["computed_features"].get("sentence", [])
+    elif isinstance(data, dict) and isinstance(data.get("artifacts"), dict):
+        artifact = data["artifacts"].get("sentence_features.csv", {})
+        rows = artifact.get("content", []) if isinstance(artifact, dict) else []
+    elif isinstance(data, dict) and isinstance(data.get("run"), dict):
+        datasets = data["run"].get("source_datasets", {})
+        rows = datasets.get("sentence_features", []) if isinstance(datasets, dict) else []
+    else:
+        raise ValueError("Input JSON must contain sentence rows or a supported full-book/research bundle.")
+    rows = [row for row in rows if isinstance(row, dict) and
+            (row.get("text") or row.get("sentence"))]
+    if not rows:
+        raise ValueError("No sentence text found in the input JSON.")
+    return sorted(rows, key=lambda row: (
+        int(row.get("chapter_id") or 0), int(row.get("paragraph_id") or 0),
+        int(row.get("sentence_id") or 0)
+    ))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path, help="Sentence-row JSON, full-book output, or consolidated research bundle.")
+    parser.add_argument("--output", type=Path, default=Path("Sentence_Pattern_Analysis.json"))
+    parser.add_argument("--model", default="en_core_web_sm")
+    parser.add_argument("--top-n", type=int, default=1500)
+    parser.add_argument("--max-candidates", type=int, default=250000)
+    args = parser.parse_args()
+    if args.top_n < 1 or args.max_candidates < 1:
+        parser.error("--top-n and --max-candidates must be positive.")
+    rows = _load_sentence_rows(args.input)
+    result = analyze_sentence_pairs(rows, model_name=args.model, top_n=args.top_n,
+                                    max_candidates=args.max_candidates)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+                           encoding="utf-8")
+    print(f"Sentences analyzed: {result['scope']['sentence_count']}")
+    print(f"Candidate pairs scored: {result['summary']['candidate_pairs_scored']}")
+    print(f"Patterns retained: {result['summary']['retained_pair_count']}")
+    print(f"Recurring frames: {result['summary']['recurrent_frame_template_count']}")
+    print(f"Output: {args.output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
 
 
 __all__ = ["analyze_sentence_pairs"]
