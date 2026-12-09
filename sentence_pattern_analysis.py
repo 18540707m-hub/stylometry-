@@ -375,7 +375,7 @@ def main() -> int:
     result = analyze_sentence_pairs(rows, model_name=args.model, top_n=args.top_n,
                                     max_candidates=args.max_candidates)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
                            encoding="utf-8")
     print(f"Sentences analyzed: {result['scope']['sentence_count']}")
     print(f"Candidate pairs scored: {result['summary']['candidate_pairs_scored']}")
