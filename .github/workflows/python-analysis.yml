@@ -90,3 +90,10 @@ jobs:
           path: dist/full_book_parts/Full_Book_Analysis_Part2.json
           if-no-files-found: error
 
+      - name: Save full-book sentence pattern analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-book-sentence-patterns
+          path: tmp/full_book/Full_Book_Sentence_Patterns.json
+          if-no-files-found: error
+
