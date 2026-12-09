@@ -179,6 +179,10 @@ def _pair_result(left: dict[str, Any], right: dict[str, Any],
             break
         suffix += 1
     frame_similarity = 0.5 * min(prefix, 2) / 2 + 0.5 * min(suffix, 2) / 2
+    left_slot = a[prefix:len(a) - suffix if suffix else len(a)]
+    right_slot = b[prefix:len(b) - suffix if suffix else len(b)]
+    exact_sequence = a == b
+    slot_changed = left_slot != right_slot
     phrases = sorted(common_phrases, key=lambda gram: (-len(gram), tuple(gram)))[:8]
     phrase_display = [" ".join(gram) for gram in phrases]
     # Transparent weighted score: frame, syntax, lexical content, and word order
@@ -188,10 +192,12 @@ def _pair_result(left: dict[str, Any], right: dict[str, Any],
              0.08 * order_component + 0.04 * content_jaccard)
     reordered = comparable_anchors >= 2 and inversion_rate >= 0.25
     frame_repeat = prefix > 0 and suffix > 0
-    if frame_repeat and prefix + suffix >= 2:
-        pattern = "repeated_frame_with_slot_change"
+    if exact_sequence:
+        pattern = "exact_lemma_sequence"
     elif reordered and content_jaccard >= 0.35:
         pattern = "lexical_core_with_word_order_change"
+    elif frame_repeat and prefix + suffix >= 2 and slot_changed:
+        pattern = "repeated_frame_with_slot_change"
     elif syntax_similarity >= 0.72 and content_jaccard < 0.65:
         pattern = "parallel_syntax_with_lexical_substitution"
     elif sequence_similarity >= 0.72 and weighted_jaccard >= 0.55:
@@ -217,6 +223,10 @@ def _pair_result(left: dict[str, Any], right: dict[str, Any],
             "boundary_frame_similarity": round(frame_similarity, 6),
             "shared_content_anchors": shared_content[:12],
             "shared_phrases": phrase_display,
+            "exact_lemma_sequence": exact_sequence,
+            "slot_changed": slot_changed,
+            "left_slot_lemmas": left_slot,
+            "right_slot_lemmas": right_slot,
             "anchor_order_similarity": round(order_similarity, 6) if order_similarity is not None else None,
             "anchor_order_inversion_rate": round(inversion_rate, 6),
             "comparable_anchor_count": comparable_anchors,
@@ -285,8 +295,24 @@ def analyze_sentence_pairs(sentence_rows: list[dict[str, Any]], docs: list[Any] 
     pairs, generation = _candidate_pairs(rows, max_bucket_size, max_candidates)
     results = []
     pattern_counts = Counter()
+    exact_groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        exact_groups[tuple(row["tokens"])].append(row)
+    exact_groups = {tokens: members for tokens, members in exact_groups.items() if len(members) >= 2}
+    exact_group_records = [
+        {"normalized_lemma_sequence": list(tokens), "occurrence_count": len(members),
+         "sentences": [{"sentence_id": row["sentence_id"], "paragraph_id": row["paragraph_id"],
+                        "chapter_id": row["chapter_id"], "text": row["text"]}
+                       for row in members[:8]]}
+        for tokens, members in sorted(exact_groups.items(), key=lambda item: (-len(item[1]), item[0]))[:500]
+    ]
+    exact_pair_count = sum(len(members) * (len(members) - 1) // 2 for members in exact_groups.values())
     for i, j in pairs:
         left, right = rows[i], rows[j]
+        # Exact lemma repeats are grouped separately so they do not crowd out
+        # the more informative slot changes and word-order variations.
+        if left["tokens"] == right["tokens"]:
+            continue
         shared_phrases = _ngrams(left["tokens"]) & _ngrams(right["tokens"])
         result = _pair_result(left, right, idf, shared_phrases)
         metrics = result["metrics"]
@@ -324,8 +350,11 @@ def analyze_sentence_pairs(sentence_rows: list[dict[str, Any]], docs: list[Any] 
                     "retained_pair_count_before_top_n": len(results),
                     "reported_pair_count": min(len(results), top_n),
                     "pattern_counts_before_top_n": dict(pattern_counts),
+                    "exact_repetition_group_count": len(exact_groups),
+                    "exact_repetition_pair_count": exact_pair_count,
                     "recurrent_frame_template_count": len(frames)},
         "top_pairs": results[:top_n],
+        "exact_repetition_groups": exact_group_records,
         "recurring_frames": frames,
         "limitations": [
             "spaCy dependency and POS parses are approximate, particularly for Joyce's experimental prose and dialogue.",
