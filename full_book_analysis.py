@@ -26,6 +26,7 @@ import spacy
 
 import metric_engine as me
 from metric_registry import METRIC_REGISTRY
+from sentence_pattern_analysis import analyze_sentence_pairs
 
 
 METRIC_NAMES = {
@@ -668,6 +669,7 @@ def build(input_path: Path, output_dir: Path, model_name: str, expected_chapters
     sentence_features = [build_sentence_feature(spec["text"], doc, spec["sentence_id"], spec["paragraph_id"],
                                                 spec["chapter_id"], spec["local_sentence_id"])
                          for spec, doc in zip(sentence_specs, sentence_docs)]
+    sentence_pattern_analysis = analyze_sentence_pairs(sentence_features, sentence_docs)
     paragraph_features, chapter_features, book_feature, indexes = aggregate_units(
         sentence_features, paragraph_records, chapter_records, book_text)
     book_feature["book_id"] = "BOOK"
@@ -716,6 +718,7 @@ def build(input_path: Path, output_dir: Path, model_name: str, expected_chapters
     missing_groups = [mid for mid in ("M049", "M051", "M053", "M055") if relation_coverage[mid] == 0]
     return {
         "schema_version": 2,
+        "sentence_pattern_analysis": sentence_pattern_analysis,
         "analysis": "ALLILUYA full-book execution of 55 registered metrics plus book-scale relationship extensions.",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "source": {"file": str(input_path), "sha256": hashlib.sha256(raw).hexdigest()},
@@ -786,6 +789,7 @@ def main() -> int:
     result = build(args.input, args.output_dir, args.model, args.expected_chapters, args.thematic_groups)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     (args.output_dir / "Full_Book_Research_Data.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    (args.output_dir / "Full_Book_Sentence_Patterns.json").write_text(json.dumps(result["sentence_pattern_analysis"], ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     (args.output_dir / "Full_Book_Categories_and_2_Cells.json").write_text(json.dumps(result["categorical_layer"], ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     write_observations(args.output_dir / "Full_Book_Metric_Observations.csv", result["metric_observations"])
     print(f"Full-book run: {result['scope']['chapter_count']} chapters; {result['scope']['paragraph_count']:,} paragraphs; "
@@ -794,6 +798,8 @@ def main() -> int:
           f"aggregation 2-cells: {len(result['categorical_layer']['aggregation_two_cells']):,}.")
     if result["relationship_coverage"]["pending_group_metrics"]:
         print("Group-dependent metrics pending full_book_thematic_groups.csv:", ", ".join(result["relationship_coverage"]["pending_group_metrics"]))
+    print(f"Sentence-pair candidates retained: {result['sentence_pattern_analysis']['summary']['retained_pair_count']:,}")
+    print(f"Recurring frame templates: {result['sentence_pattern_analysis']['summary']['recurrent_frame_template_count']:,}")
     print(f"Outputs written to {args.output_dir}")
     return 0
 
